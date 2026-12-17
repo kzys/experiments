@@ -17,14 +17,6 @@
 </div>
 {{end}}
 
-<h2>Branches</h2>
-<p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
-<div class="scroll"><table>
-<tr><th>Branch<th>Tested by<th class="n">Runs<th class="n">Failed<th class="n">Last passed</tr>
-{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a><td class="n">{{.Runs}}<td class="n">{{.Failed}} ({{percent .Failed .Runs}}%)<td class="n">{{with .LastPassed}}{{.}}{{else}}not since {{day $.Since}}{{end}}</tr>
-{{end}}</table></div>
-<p class="note">Merge queue: an approved change on top of main, right before it is merged. Since November 18, 2026, it only runs builds and unit tests. Merged PRs: the commit of a pull request that was merged later, with all tests. Release branches have no merge queue.</p>
-
 {{with .Weeks}}{{$max := $.AxisMax}}
 <h2>Failed runs on PRs merged to main, by week</h2>
 <p class="note">Share of CI runs on the merged commits, for the seven days from each date. Recent weeks change as more PRs are merged.</p>
@@ -41,6 +33,14 @@
 {{range .}}<tr><td>{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
 {{end}}</table></details>
 {{end}}
+
+<h2>Branches</h2>
+<p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
+<div class="scroll"><table>
+<tr><th>Branch<th>Tested by<th class="n">Runs<th class="n">Failed<th class="n">Last passed</tr>
+{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a><td class="n">{{.Runs}}<td class="n">{{.Failed}} ({{percent .Failed .Runs}}%)<td class="n">{{with .LastPassed}}{{.}}{{else}}not since {{day $.Since}}{{end}}</tr>
+{{end}}</table></div>
+<p class="note">Merge queue: an approved change on top of main, right before it is merged. Since November 18, 2026, it only runs builds and unit tests. Merged PRs: the commit of a pull request that was merged later, with all tests. Release branches have no merge queue.</p>
 
 {{$groups := .ChangeGroups}}{{if $groups}}
 <h2>Tests that failed</h2>
