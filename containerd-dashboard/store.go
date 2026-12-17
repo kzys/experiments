@@ -14,16 +14,29 @@ import (
 	"time"
 )
 
-// A Run is a finished run of containerd's CI workflow, with the jobs of all
-// its attempts.
+// A Trigger says why a workflow ran.
+type Trigger string
+
+const (
+	PullRequest Trigger = "pull_request"
+	MergeQueue  Trigger = "merge_queue"
+	Schedule    Trigger = "schedule"
+)
+
+// A Run is a finished run of a workflow, with the jobs of all its attempts.
 type Run struct {
-	ID int64 `json:"id"`
+	ID       int64   `json:"id"`
+	Workflow string  `json:"workflow"`
+	Trigger  Trigger `json:"trigger"`
+	// Commit is the tested commit. For a pull request, it is the head.
+	Commit string `json:"commit"`
 	// Attempt is the latest attempt that Jobs covers.
 	Attempt   int       `json:"attempt"`
 	CreatedAt time.Time `json:"created_at"`
 	// Base is the branch the change is for, or empty if it isn't known.
 	Base string `json:"base,omitempty"`
-	Jobs []Job  `json:"jobs"`
+	// Jobs is empty if the run was cancelled before any job failed.
+	Jobs []Job `json:"jobs"`
 }
 
 // A Job is one execution of a job that passed or failed.
@@ -44,8 +57,15 @@ type Failure struct {
 	Tests []string `json:"tests,omitempty"`
 }
 
+// A MergedPull is a pull request that was merged.
+type MergedPull struct {
+	Number int    `json:"number"`
+	Base   string `json:"base"`
+}
+
 // A store keeps runs in a directory, in one file of JSON lines for each day
-// on which runs were created.
+// on which runs were created. Merged pull requests are in a file of their own,
+// since a run's pull request can be merged long after it.
 type store struct {
 	dir string
 }
@@ -91,14 +111,48 @@ func (s store) save(day time.Time, runs []Run) error {
 			return err
 		}
 	}
+	return s.write(s.path(day), buf.Bytes())
+}
+
+func (s store) mergedPath() string {
+	return filepath.Join(s.dir, "merged-pulls.json")
+}
+
+// loadMerged returns the merged pull requests by the commit that was merged.
+func (s store) loadMerged() (map[string]MergedPull, error) {
+	merged := map[string]MergedPull{}
+	b, err := os.ReadFile(s.mergedPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return merged, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &merged); err != nil {
+		return nil, fmt.Errorf("%s: %w", s.mergedPath(), err)
+	}
+	return merged, nil
+}
+
+// saveMerged replaces the merged pull requests.
+func (s store) saveMerged(merged map[string]MergedPull) error {
+	b, err := json.MarshalIndent(merged, "", " ")
+	if err != nil {
+		return err
+	}
+	return s.write(s.mergedPath(), b)
+}
+
+// write replaces a file, or leaves it alone if it fails.
+func (s store) write(path string, b []byte) error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
-	tmp := s.path(day) + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path(day))
+	return os.Rename(tmp, path)
 }
 
 func readRuns(path string) ([]Run, error) {

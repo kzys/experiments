@@ -3,7 +3,15 @@
 CREATE TABLE runs (
   id INTEGER PRIMARY KEY,
   created_at TEXT NOT NULL,
-  base TEXT -- the branch the change is for, if known
+  workflow TEXT NOT NULL,
+  -- What was tested:
+  --   merge_queue: an approved change on top of its branch, about to be merged
+  --   merged_pr:   the commit of a pull request that was merged later
+  --   scheduled:   the branch itself
+  --   other_pr:    any other commit of a pull request, so failures are expected
+  source TEXT NOT NULL CHECK (source IN ('merge_queue', 'merged_pr', 'scheduled', 'other_pr')),
+  base TEXT, -- the branch the change is for, if known
+  pull INTEGER CHECK (pull IS NULL OR source = 'merged_pr') -- the merged pull request
 ) STRICT;
 
 -- One row for each time a job was executed and passed or failed.
@@ -13,17 +21,23 @@ CREATE TABLE jobs (
   name TEXT NOT NULL,
   started_at TEXT NOT NULL,
   seconds INTEGER NOT NULL,
-  -- flaked: failed, and then passed when run again on the same commit.
-  outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'flaked')),
+  failed INTEGER NOT NULL CHECK (failed IN (0, 1)),
   step TEXT -- the first step that failed, if known
 ) STRICT;
 
 CREATE INDEX jobs_by_run ON jobs (run_id);
 
--- The failed tests that the logs of failed and flaked jobs name.
+-- The failed tests that the logs of failed jobs name.
 CREATE TABLE failed_tests (
   job_id INTEGER NOT NULL REFERENCES jobs,
   test TEXT NOT NULL, -- without the subtest
   subtest TEXT NOT NULL, -- the full name; same as test if there is no subtest
   PRIMARY KEY (job_id, subtest)
 ) STRICT, WITHOUT ROWID;
+
+-- Runs that should have passed. One failed if any of its jobs did, even if the
+-- job passed when it was run again.
+CREATE VIEW expected_runs AS
+SELECT *, EXISTS (SELECT 1 FROM jobs j WHERE j.run_id = r.id AND j.failed) AS failed
+FROM runs r
+WHERE source <> 'other_pr';

@@ -35,6 +35,7 @@ type apiRun struct {
 	RunAttempt     int       `json:"run_attempt"`
 	CreatedAt      time.Time `json:"created_at"`
 	HeadBranch     string    `json:"head_branch"`
+	HeadSHA        string    `json:"head_sha"`
 	HeadRepository *struct {
 		Owner struct {
 			Login string `json:"login"`
@@ -55,9 +56,12 @@ type apiJob struct {
 }
 
 type apiPull struct {
-	UpdatedAt time.Time `json:"updated_at"`
+	Number    int        `json:"number"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	MergedAt  *time.Time `json:"merged_at"` // nil if not merged
 	Head      struct {
 		Label string `json:"label"` // owner:branch
+		SHA   string `json:"sha"`
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
@@ -127,15 +131,15 @@ func (c *client) getJSON(ctx context.Context, path string, query url.Values, v a
 	})
 }
 
-// completedRuns returns the completed runs of the CI workflow that were
-// created on day.
-func (c *client) completedRuns(ctx context.Context, day time.Time) ([]apiRun, error) {
+// completedRuns returns the completed runs of a workflow that were created on
+// day.
+func (c *client) completedRuns(ctx context.Context, file string, day time.Time) ([]apiRun, error) {
 	var all []apiRun
 	for page := 1; ; page++ {
 		var resp struct {
 			Runs []apiRun `json:"workflow_runs"`
 		}
-		err := c.getJSON(ctx, "/actions/workflows/ci.yml/runs", url.Values{
+		err := c.getJSON(ctx, "/actions/workflows/"+file+"/runs", url.Values{
 			"created":  {day.Format(time.DateOnly)},
 			"status":   {"completed"},
 			"per_page": {strconv.Itoa(pageSize)},
@@ -207,10 +211,10 @@ func (c *client) timedOut(ctx context.Context, jobID int64) (bool, error) {
 	return false, nil
 }
 
-// pullBases maps the head of each pull request updated since a time, as
-// owner:branch, to its base branch.
-func (c *client) pullBases(ctx context.Context, since time.Time) (map[string]string, error) {
-	bases := map[string]string{}
+// pullsUpdatedSince returns the pull requests updated since a time, the most
+// recently updated first.
+func (c *client) pullsUpdatedSince(ctx context.Context, since time.Time) ([]apiPull, error) {
+	var all []apiPull
 	for page := 1; ; page++ {
 		var pulls []apiPull
 		err := c.getJSON(ctx, "/pulls", url.Values{
@@ -225,15 +229,12 @@ func (c *client) pullBases(ctx context.Context, since time.Time) (map[string]str
 		}
 		for _, p := range pulls {
 			if p.UpdatedAt.Before(since) {
-				return bases, nil
+				return all, nil
 			}
-			// The most recently updated pull request wins.
-			if _, ok := bases[p.Head.Label]; !ok {
-				bases[p.Head.Label] = p.Base.Ref
-			}
+			all = append(all, p)
 		}
 		if len(pulls) < pageSize {
-			return bases, nil
+			return all, nil
 		}
 	}
 }

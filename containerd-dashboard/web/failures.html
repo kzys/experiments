@@ -15,7 +15,8 @@
 
 <div id="app" hidden>
 <form id="filters">
-<label>Outcome <select name="outcome"><option value="">Failed or flaked<option value="flaked">Flaked<option value="failed">Failed, never passed</select></label>
+<label>Tested code <select name="source"><option value="">Any<option value="expected">All that should pass<option value="merge_queue">Merge queue<option value="merged_pr">Merged PRs<option value="scheduled">Scheduled<option value="other_pr">Other PR commits</select></label>
+<label>Workflow <select name="workflow"></select></label>
 <label>Test <input name="test" list="tests" size="32" placeholder="Any"></label>
 <label>Job <select name="job"></select></label>
 <label>Step <select name="step"></select></label>
@@ -32,11 +33,12 @@
 <p class="note">Run your own SQL. It runs in your browser, on a copy of the database.</p>
 <details><summary>Tables</summary><pre id="schema"></pre></details>
 <form id="query">
-<textarea name="sql" rows="8" aria-label="SQL">SELECT t.test, j.name AS job, count(*) AS flaked
-FROM failed_tests t JOIN jobs j ON j.id = t.job_id
-WHERE j.outcome = 'flaked'
-GROUP BY t.test, j.name
-ORDER BY flaked DESC
+<textarea name="sql" rows="8" aria-label="SQL">SELECT t.test, r.base, r.source, count(DISTINCT r.id) AS failed_runs
+FROM failed_tests t
+JOIN jobs j ON j.id = t.job_id
+JOIN expected_runs r ON r.id = j.run_id
+GROUP BY t.test, r.base, r.source
+ORDER BY failed_runs DESC
 LIMIT 50</textarea>
 <button>Run</button>
 </form>

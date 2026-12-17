@@ -1,5 +1,5 @@
 // Containerd-dashboard collects the results of containerd's CI from GitHub
-// and renders them as static pages about flaky tests.
+// and renders them as static pages about failures on merged code.
 //
 // Usage:
 //
@@ -67,7 +67,11 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return renderSite(ctx, *out, runs, now)
+		merged, err := store{dir: *data}.loadMerged()
+		if err != nil {
+			return err
+		}
+		return renderSite(ctx, *out, runs, merged, now)
 
 	default:
 		return fmt.Errorf("unknown command %q", args[0])

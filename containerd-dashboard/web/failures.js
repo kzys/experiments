@@ -1,6 +1,7 @@
 import sqlite3InitModule from "./sqlite/index.mjs";
 
 const maxRows = 500;
+const sources = { merge_queue: "Merge queue", merged_pr: "Merged PR", scheduled: "Scheduled", other_pr: "Other PR commit" };
 const $ = (id) => document.getElementById(id);
 
 async function openDB() {
@@ -45,10 +46,11 @@ function link(href, text) {
 
 // conditions maps each filter to its SQL condition on runs r and jobs j.
 const conditions = {
-  outcome: "j.outcome = ?",
   test: "EXISTS (SELECT 1 FROM failed_tests t WHERE t.job_id = j.id AND ? IN (t.test, t.subtest))",
   job: "j.name = ?",
   step: "coalesce(j.step, 'unknown') = ? AND NOT EXISTS (SELECT 1 FROM failed_tests t WHERE t.job_id = j.id)",
+  source: "? IN (r.source, iif(r.source = 'other_pr', NULL, 'expected'))",
+  workflow: "r.workflow = ?",
   base: "coalesce(r.base, 'unknown') = ?",
   from: "r.created_at >= ?",
   to: "r.created_at < ?",
@@ -59,23 +61,23 @@ function showFailures(db, filters) {
   // SQLite rejects an empty list for a query without parameters.
   const bind = active.length ? active.map((name) => filters.get(name)) : undefined;
   const from = `FROM jobs j JOIN runs r ON r.id = j.run_id
-    WHERE ${["j.outcome <> 'passed'", ...active.map((name) => conditions[name])].join(" AND ")}`;
+    WHERE ${["j.failed", ...active.map((name) => conditions[name])].join(" AND ")}`;
   const total = db.selectValue(`SELECT count(*) ${from}`, bind);
   const rows = db.selectArrays(`
-    SELECT j.started_at, j.outcome, j.name, j.step, coalesce(r.base, 'unknown'), r.id, j.id,
+    SELECT j.started_at, j.name, j.step, coalesce(r.base, 'unknown'), r.source, r.id, j.id,
       (SELECT group_concat(subtest, char(10)) FROM failed_tests t WHERE t.job_id = j.id)
     ${from} ORDER BY j.started_at DESC LIMIT ${maxRows}`, bind);
 
   $("count").textContent = `${total} failed job${total === 1 ? "" : "s"}`
     + (total > rows.length ? `, showing the latest ${rows.length}` : "");
   $("failures").replaceChildren(table(
-    ["Started (UTC)", "Outcome", "Job", "Failed tests or step", "Branch"],
-    rows.map(([started, outcome, job, step, base, runID, jobID, tests]) => {
+    ["Started (UTC)", "Job", "Failed tests or step", "Branch", "Tested code"],
+    rows.map(([started, job, step, base, source, runID, jobID, tests]) => {
       const what = document.createElement("div");
       what.className = "tests";
       what.textContent = tests ?? `Step: ${step ?? "unknown"}`;
       const log = link(`https://github.com/containerd/containerd/actions/runs/${runID}/job/${jobID}`, started.slice(0, 16));
-      return [log, outcome, job, what, base];
+      return [log, job, what, base, sources[source]];
     }),
   ));
 }
@@ -109,9 +111,10 @@ function setUpFilters(db) {
   const fill = (name, sql) => {
     form.elements[name].append(new Option("Any", ""), ...db.selectValues(sql).map((v) => new Option(v, v)));
   };
-  fill("job", "SELECT DISTINCT name FROM jobs WHERE outcome <> 'passed' ORDER BY name");
-  fill("step", `SELECT DISTINCT coalesce(step, 'unknown') FROM jobs j WHERE outcome <> 'passed'
+  fill("job", "SELECT DISTINCT name FROM jobs WHERE failed ORDER BY name");
+  fill("step", `SELECT DISTINCT coalesce(step, 'unknown') FROM jobs j WHERE failed
     AND NOT EXISTS (SELECT 1 FROM failed_tests t WHERE t.job_id = j.id) ORDER BY 1`);
+  fill("workflow", "SELECT DISTINCT workflow FROM runs ORDER BY 1");
   fill("base", "SELECT DISTINCT coalesce(base, 'unknown') FROM runs ORDER BY 1");
   $("tests").append(...db.selectValues("SELECT DISTINCT test FROM failed_tests ORDER BY test").map((v) => new Option(v, v)));
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -19,14 +21,43 @@ const parallelRuns = 4
 // summaryJob only reports whether other jobs failed.
 const summaryJob = "Report required job statuses"
 
+// A workflow is one of containerd's workflows to collect runs of.
+type workflow struct {
+	file     string
+	name     string
+	triggers []Trigger // runs with other triggers are left out
+}
+
+var workflows = []workflow{
+	{"ci.yml", "CI", []Trigger{PullRequest, MergeQueue}},
+	{"nightly.yml", "Nightly", []Trigger{Schedule}},
+	{"windows-periodic-trigger.yml", "Windows periodic", []Trigger{Schedule}},
+	{"windows-hyperv-periodic-trigger.yml", "Windows Hyper-V periodic", []Trigger{Schedule}},
+}
+
+// triggers maps GitHub's names of events.
+var triggers = map[string]Trigger{
+	"pull_request": PullRequest,
+	"merge_group":  MergeQueue,
+	"schedule":     Schedule,
+}
+
 // collect brings the stored runs of the last days up to date, newest first.
 // It carries on after errors, and saves every run that it could read.
 func collect(ctx context.Context, gh *client, st store, now time.Time, days int) error {
 	today := now.UTC().Truncate(24 * time.Hour)
-	bases, err := gh.pullBases(ctx, today.AddDate(0, 0, 1-days))
+	pulls, err := gh.pullsUpdatedSince(ctx, today.AddDate(0, 0, 1-days))
 	if err != nil {
 		return err
 	}
+	if err := updateMerged(st, pulls); err != nil {
+		return err
+	}
+	bases := map[string]string{}
+	for _, p := range slices.Backward(pulls) { // the last updated one wins
+		bases[p.Head.Label] = p.Base.Ref
+	}
+
 	var errs []error
 	for i := range days {
 		if ctx.Err() != nil {
@@ -40,12 +71,21 @@ func collect(ctx context.Context, gh *client, st store, now time.Time, days int)
 	return errors.Join(append(errs, ctx.Err())...)
 }
 
-func collectDay(ctx context.Context, gh *client, st store, bases map[string]string, day time.Time) error {
-	runs, err := st.load(day)
+func updateMerged(st store, pulls []apiPull) error {
+	merged, err := st.loadMerged()
 	if err != nil {
 		return err
 	}
-	latest, err := gh.completedRuns(ctx, day)
+	for _, p := range pulls {
+		if p.MergedAt != nil {
+			merged[p.Head.SHA] = MergedPull{Number: p.Number, Base: p.Base.Ref}
+		}
+	}
+	return st.saveMerged(merged)
+}
+
+func collectDay(ctx context.Context, gh *client, st store, bases map[string]string, day time.Time) error {
+	runs, err := st.load(day)
 	if err != nil {
 		return err
 	}
@@ -53,37 +93,84 @@ func collectDay(ctx context.Context, gh *client, st store, bases map[string]stri
 	for _, r := range runs {
 		known[r.ID] = r
 	}
-	latest = slices.DeleteFunc(latest, func(r apiRun) bool {
-		// Cancelled runs say little about the jobs they didn't finish.
-		finished := r.Conclusion == "success" || r.Conclusion == "failure"
-		return !finished || known[r.ID].Attempt >= r.RunAttempt
-	})
 
-	updated := make([]Run, len(latest))
-	errs := make([]error, len(latest))
-	var g errgroup.Group
+	var (
+		errs []error
+		mu   sync.Mutex // guards errs and known
+		g    errgroup.Group
+	)
 	g.SetLimit(parallelRuns)
-	for i, r := range latest {
-		g.Go(func() error {
-			jobs, err := collectJobs(ctx, gh, r.ID, known[r.ID].Jobs)
-			updated[i] = Run{ID: r.ID, Attempt: r.RunAttempt, CreatedAt: r.CreatedAt, Base: baseBranch(r, bases), Jobs: jobs}
-			errs[i] = err
-			return nil
-		})
-	}
-	_ = g.Wait()
-	saved := 0
-	for i, r := range updated {
-		if errs[i] == nil {
-			known[r.ID] = r
-			saved++
+	read := 0
+	for _, w := range workflows {
+		latest, err := gh.completedRuns(ctx, w.file, day)
+		if err != nil {
+			mu.Lock()
+			errs = append(errs, err)
+			mu.Unlock()
+			continue
+		}
+		for _, r := range latest {
+			run := Run{
+				ID:        r.ID,
+				Workflow:  w.name,
+				Trigger:   triggers[r.Event],
+				Commit:    r.HeadSHA,
+				Attempt:   r.RunAttempt,
+				CreatedAt: r.CreatedAt,
+				Base:      baseBranch(r, bases),
+			}
+			if !slices.Contains(w.triggers, run.Trigger) || !finished(r) {
+				continue
+			}
+			mu.Lock()
+			old := known[r.ID]
+			if old.Attempt >= r.RunAttempt {
+				// The jobs are known, but the base may not have been.
+				run.Attempt, run.Jobs = old.Attempt, old.Jobs
+				run.Base = cmp.Or(old.Base, run.Base)
+				known[r.ID] = run
+				mu.Unlock()
+				continue
+			}
+			mu.Unlock()
+			read++
+			g.Go(func() error {
+				jobs, err := collectJobs(ctx, gh, r.ID, old.Jobs)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					errs = append(errs, err)
+					return nil
+				}
+				if r.Conclusion != "cancelled" || slices.ContainsFunc(jobs, func(j Job) bool { return j.Failure != nil }) {
+					run.Jobs = jobs
+				}
+				known[r.ID] = run
+				return nil
+			})
 		}
 	}
-	fmt.Fprintf(os.Stderr, "%s: %d runs, %d updated\n", day.Format(time.DateOnly), len(known), saved)
-	if saved > 0 {
+	_ = g.Wait()
+	fmt.Fprintf(os.Stderr, "%s: %d runs, %d read, %d errors\n", day.Format(time.DateOnly), len(known), read, len(errs))
+	if len(known) > 0 {
 		errs = append(errs, st.save(day, slices.Collect(maps.Values(known))))
 	}
 	return errors.Join(errs...)
+}
+
+// finished reports whether a completed run can say something about the code.
+// A cancelled one does only if a job failed or timed out before that.
+func finished(r apiRun) bool {
+	switch r.Conclusion {
+	case "success", "failure":
+		return true
+	case "cancelled":
+		// GitHub also calls a run cancelled if a job timed out. Runs for pull
+		// requests are mostly cancelled because of a newer commit.
+		return triggers[r.Event] != PullRequest
+	default:
+		return false
+	}
 }
 
 // collectJobs returns the jobs of a run that passed or failed. It reads the

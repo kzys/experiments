@@ -1,10 +1,18 @@
 # containerd-dashboard
 
-Static pages about flaky tests in [containerd](https://github.com/containerd/containerd)'s
-CI: https://kzys.github.io/experiments/containerd-dashboard/
+Static pages about CI failures on [containerd](https://github.com/containerd/containerd)
+code that should have passed: https://kzys.github.io/experiments/containerd-dashboard/
 
-A job counts as flaked if it failed and then passed when it was run again on
-the same commit. The names of failed tests come from the job's log. Jobs that time out count as
+These runs count:
+
+- runs of main's merge queue, which only has builds and unit tests since
+  November 18, 2026
+- runs of CI on the commit of a pull request that was later merged, which is
+  all that release branches have
+- scheduled runs: nightly and the two periodic Windows ones
+
+Failures on other commits of pull requests are in the database, but not on the
+summary page. The names of failed tests come from the job's log. Jobs that time out count as
 failed.
 
 ## How it works
@@ -29,7 +37,7 @@ Actions' built-in token is enough. It can read public data of other
 repositories, but nothing that only containerd's maintainers can see.
 
 To collect more days, run the workflow by hand with `days` set. A day takes
-about 90 requests, and the token is limited to 5,000 an hour, so do at most 45
+about 100 requests, and the token is limited to 5,000 an hour, so do at most 45
 days at a time. Runs already collected aren't read again, so if some fail, run
 it again an hour later.
 

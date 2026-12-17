@@ -42,7 +42,7 @@ func drillURL(filters ...string) (string, error) {
 
 // renderSite writes the pages, and the database that they are made from, to
 // dir.
-func renderSite(ctx context.Context, dir string, runs []Run, now time.Time) error {
+func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]MergedPull, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, now time.Time) erro
 	}
 	defer os.RemoveAll(tmp)
 	path := filepath.Join(tmp, "ci.db")
-	if err := createDB(ctx, path, runs); err != nil {
+	if err := createDB(ctx, path, runs, merged); err != nil {
 		return err
 	}
 	db, err := sql.Open("sqlite", path)

@@ -39,8 +39,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/pulls":
 		resp = []map[string]any{{
+			"number":     7,
 			"updated_at": "2026-12-17T00:00:00Z",
-			"head":       map[string]any{"label": "someone:fix"},
+			"merged_at":  "2026-12-17T00:00:00Z",
+			"head":       map[string]any{"label": "someone:fix", "sha": "abc"},
 			"base":       map[string]any{"ref": "release/2.3"},
 		}}
 	case "/actions/workflows/ci.yml/runs":
@@ -53,13 +55,31 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			runs = append(runs,
 				map[string]any{
 					"id": 1, "event": "pull_request", "conclusion": conclusion, "run_attempt": attempt,
-					"created_at": "2026-12-16T21:00:00Z", "head_branch": "fix",
+					"created_at": "2026-12-16T21:00:00Z", "head_branch": "fix", "head_sha": "abc",
 					"head_repository": map[string]any{"owner": map[string]any{"login": "someone"}},
 				},
 				map[string]any{"id": 2, "event": "pull_request", "conclusion": "cancelled", "run_attempt": 1},
 			)
 		}
 		resp = map[string]any{"workflow_runs": runs}
+	case "/actions/workflows/nightly.yml/runs":
+		runs := []map[string]any{}
+		if r.URL.Query().Get("created") == "2026-12-17" {
+			runs = append(runs,
+				map[string]any{"id": 3, "event": "schedule", "conclusion": "cancelled", "run_attempt": 1, "created_at": "2026-12-17T01:00:00Z", "head_branch": "main"},
+				map[string]any{"id": 5, "event": "schedule", "conclusion": "cancelled", "run_attempt": 1, "created_at": "2026-12-17T02:00:00Z", "head_branch": "main"},
+				map[string]any{"id": 4, "event": "pull_request", "conclusion": "success", "run_attempt": 1},
+			)
+		}
+		resp = map[string]any{"workflow_runs": runs}
+	case "/actions/workflows/windows-periodic-trigger.yml/runs", "/actions/workflows/windows-hyperv-periodic-trigger.yml/runs":
+		resp = map[string]any{"workflow_runs": []any{}}
+	case "/actions/runs/3/jobs":
+		resp = map[string]any{"jobs": []any{job(14, "Nightly", "cancelled", "21:03")}}
+	case "/actions/runs/5/jobs":
+		resp = map[string]any{"jobs": []any{job(16, "Nightly", "success", "21:03")}}
+	case "/actions/jobs/14/logs":
+		return
 	case "/actions/runs/1/jobs":
 		jobs := []map[string]any{
 			job(10, "Build", "success", "21:01"),
@@ -102,24 +122,31 @@ func TestCollect(t *testing.T) {
 	require.NoError(t, collect(t.Context(), c, st, now, 2))
 	runs, err := st.loadAll()
 	require.NoError(t, err)
-	require.Len(t, runs, 1)
+	require.Len(t, runs, 3)
 	assert.Equal(t, "release/2.3", runs[0].Base)
+	assert.Equal(t, PullRequest, runs[0].Trigger)
+	assert.Equal(t, "Nightly", runs[1].Workflow)
+	require.Len(t, runs[1].Jobs, 1, "a scheduled run that timed out")
+	assert.NotNil(t, runs[1].Jobs[0].Failure)
+	assert.Empty(t, runs[2].Jobs, "a run that was cancelled for another reason")
+	merged, err := st.loadMerged()
+	require.NoError(t, err)
+	assert.Equal(t, map[string]MergedPull{"abc": {Number: 7, Base: "release/2.3"}}, merged)
 	require.Len(t, runs[0].Jobs, 3)
 	assert.Equal(t, "Build", runs[0].Jobs[0].Name)
 	assert.Nil(t, runs[0].Jobs[0].Failure)
 	assert.Equal(t, &Failure{Step: "Run tests", Tests: []string{"TestX"}}, runs[0].Jobs[1].Failure)
 	assert.Equal(t, "Slow", runs[0].Jobs[2].Name)
 	assert.Equal(t, &Failure{Step: "Run tests"}, runs[0].Jobs[2].Failure)
-	assert.Equal(t, "failed", outcome(runs[0], runs[0].Jobs[1]))
 
 	gh.rerun = true
 	require.NoError(t, collect(t.Context(), c, st, now, 2))
 	runs, err = st.loadAll()
 	require.NoError(t, err)
-	require.Len(t, runs, 1)
+	require.Len(t, runs, 3)
 	assert.Equal(t, 2, runs[0].Attempt)
 	assert.Len(t, runs[0].Jobs, 4)
-	assert.Equal(t, "flaked", outcome(runs[0], runs[0].Jobs[1]))
+	assert.NotNil(t, runs[0].Jobs[1].Failure, "the first attempt is kept")
 	assert.EqualValues(t, 1, gh.logReads.Load(), "a known failure's log is not read again")
 }
 
@@ -132,8 +159,8 @@ func TestCollectKeepsGoing(t *testing.T) {
 			fmt.Fprint(w, `[]`)
 		case "/actions/workflows/ci.yml/runs":
 			fmt.Fprint(w, `{"workflow_runs": [
-				{"id": 1, "conclusion": "success", "run_attempt": 1, "created_at": "2026-12-17T01:00:00Z"},
-				{"id": 2, "conclusion": "success", "run_attempt": 1, "created_at": "2026-12-17T02:00:00Z"}]}`)
+				{"id": 1, "event": "merge_group", "conclusion": "success", "run_attempt": 1, "created_at": "2026-12-17T01:00:00Z"},
+				{"id": 2, "event": "merge_group", "conclusion": "success", "run_attempt": 1, "created_at": "2026-12-17T02:00:00Z"}]}`)
 		case "/actions/runs/2/jobs":
 			fmt.Fprint(w, `{"jobs": []}`)
 		default:

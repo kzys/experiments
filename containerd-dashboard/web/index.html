@@ -3,65 +3,76 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>containerd CI flakes</title>
+<title>containerd CI failures on merged code</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>containerd CI flakes</h1>
-<p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions/workflows/ci.yml">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
-<p>A job flaked if it failed and then passed when someone ran it again on the same commit. Failures that nobody ran again are not counted, so the real numbers are higher. Jobs that time out count as failed; cancelled runs are left out. Follow a link in the tables or the chart to see the failures behind it, or <a href="failures.html">search all of them</a>.</p>
-{{if not .Runs}}<p>No runs collected yet.</p>{{else}}
+<h1>containerd CI failures on merged code</h1>
+<p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
+<p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>.</p>
+{{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
+{{with .Headline}}
 <div class="tiles">
-<div class="tile"><span>CI runs since {{day .Since}}</span><b>{{.Runs}}</b></div>
-<div class="tile"><span>Runs with a flake</span><b>{{percent .FlakyRuns .Runs}}%</b></div>
-<div class="tile"><span>Flaked jobs</span><b>{{.FlakedJobs}}</b></div>
+<div class="tile"><span>CI runs on PRs merged to main that failed, since {{day $.Since}}</span><b>{{percent .Failed .Runs}}%</b><span>{{.Failed}} of {{.Runs}}</span></div>
 </div>
+{{end}}
+
+<h2>Branches</h2>
+<p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
+<div class="scroll"><table>
+<tr><th>Branch<th>Tested by<th class="n">Runs<th class="n">Failed<th class="n">Last passed</tr>
+{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a><td class="n">{{.Runs}}<td class="n">{{.Failed}} ({{percent .Failed .Runs}}%)<td class="n">{{with .LastPassed}}{{.}}{{else}}not since {{day $.Since}}{{end}}</tr>
+{{end}}</table></div>
+<p class="note">Merge queue: an approved change on top of main, right before it is merged. Since November 18, 2026, it only runs builds and unit tests. Merged PRs: the commit of a pull request that was merged later, with all tests. Release branches have no merge queue.</p>
 
 {{with .Weeks}}{{$max := $.AxisMax}}
-<h2>Runs with a flake, by week</h2>
-<p class="note">Share of CI runs, for the seven days from each date. Recent weeks can still go up as jobs are run again.</p>
+<h2>Failed runs on PRs merged to main, by week</h2>
+<p class="note">Share of CI runs on the merged commits, for the seven days from each date. Recent weeks change as more PRs are merged.</p>
 <div class="chart">
 <div class="grid" style="top: 0"><span class="axis">{{$max}}%</span></div>
 <div class="grid" style="top: 50%"><span class="axis">{{half $max}}%</span></div>
 <div class="grid" style="top: 100%"><span class="axis">0%</span></div>
 <div class="cols">
-{{range .}}{{$p := percent .FlakyRuns .Runs}}<a class="col" href="{{drill "outcome" "flaked" "from" (isoday .Start) "to" (weekend .Start)}}"><div class="bar" style="height: {{percent $p $max}}%"></div><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}: {{$p}}%, {{.FlakyRuns}} of {{.Runs}} runs</span></a>
+{{range .}}{{$p := percent .Failed .Runs}}<a class="col" href="{{drill "base" "main" "source" "merged_pr" "from" (isoday .Start) "to" (weekend .Start)}}"><div class="bar" style="height: {{percent $p $max}}%"></div><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}: {{$p}}%, {{.Failed}} of {{.Runs}} runs</span></a>
 {{end}}</div>
 </div>
 <details><summary>Show as a table</summary>
-<table><tr><th>Week from<th class="n">Runs<th class="n">With a flake<th class="n">Share</tr>
-{{range .}}<tr><td>{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.FlakyRuns}}<td class="n">{{percent .FlakyRuns .Runs}}%</tr>
+<table><tr><th>Week from<th class="n">Runs<th class="n">Failed<th class="n">Share</tr>
+{{range .}}<tr><td>{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
 {{end}}</table></details>
 {{end}}
 
-<h2>Flaky tests</h2>
-<p class="note">Tests that failed in a flaked job since {{day .Since}}. Several can fail in one job.</p>
+{{$groups := .ChangeGroups}}{{if $groups}}
+<h2>Tests that failed</h2>
+<p class="note">Number of runs since {{day .Since}} in which each test failed, by how the branch was tested.</p>
 <div class="scroll"><table>
-<tr><th>Test<th class="n">Flaked jobs<th class="n">Runs<th class="n">Last seen</tr>
-{{range .Tests}}<tr><td class="name"><a href="{{drill "outcome" "flaked" "test" .Name "from" (isoday $.Since)}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}<td class="n">{{.Jobs}}<td class="n">{{.Runs}}<td class="n">{{.LastSeen}}</tr>
-{{else}}<tr><td colspan="4">None.</tr>
+<tr><th>Test<th class="n">Total{{range $groups}}<th class="n">{{.Base}}<br>{{.Title}}{{end}}<th class="n">Last seen</tr>
+{{range $test := .Tests}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}<td class="n">{{.Runs}}{{range $i, $n := .ByGroup}}{{$g := index $groups $i}}<td class="n">{{if $n}}<a href="{{drill "base" $g.Base "source" $g.Source "test" $test.Name "from" $since}}">{{$n}}</a>{{end}}{{end}}<td class="n">{{.LastSeen}}</tr>
 {{end}}</table></div>
+{{end}}
 
-<h2>Flakes without a test name</h2>
-<p class="note">Flaked jobs whose log names no failed test, by the step that failed. Most are setup problems.</p>
+{{range .ScheduledGroups}}
+<h2>{{.Title}} on {{.Base}}</h2>
+<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. {{with .LastPassed}}Last passed on {{.}}.{{else}}None passed.{{end}}</p>
+{{$group := .}}{{if .Tests}}<div class="scroll"><table>
+<tr><th>Test<th class="n">Failed runs<th class="n">Last seen</tr>
+{{range .Tests}}<tr><td class="name"><a href="{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Runs}} ({{percent .Runs $group.Runs}}%)<td class="n">{{.LastSeen}}</tr>
+{{end}}</table></div>{{end}}
+{{end}}
+
+<h2>Failures without a test name</h2>
+<p class="note">Failed jobs whose log names no failed test, by the step that failed. Most are setup problems or timeouts.</p>
 <div class="scroll"><table>
-<tr><th>Step<th class="n">Flaked jobs<th class="n">Last seen</tr>
-{{range .Steps}}<tr><td class="name"><a href="{{drill "outcome" "flaked" "step" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Jobs}}<td class="n">{{.LastSeen}}</tr>
+<tr><th>Step<th class="n">Failed jobs<th class="n">Last seen</tr>
+{{range .Steps}}<tr><td class="name"><a href="{{drill "source" "expected" "step" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Jobs}}<td class="n">{{.LastSeen}}</tr>
 {{else}}<tr><td colspan="3">None.</tr>
 {{end}}</table></div>
 
 <h2>Jobs</h2>
-<p class="note">Jobs that failed at least once since {{day .Since}}. Failures include real bugs in pull requests.</p>
+<p class="note">Jobs that failed at least once since {{day .Since}}. Jobs that time out count as failed.</p>
 <div class="scroll"><table>
-<tr><th>Job<th class="n">Executions<th class="n">Failed<th class="n">Flaked<th class="n">Average time</tr>
-{{range .Jobs}}<tr><td class="name"><a href="{{drill "job" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Executions}}<td class="n">{{.Failed}} ({{percent .Failed .Executions}}%)<td class="n">{{.Flaked}} ({{percent .Flaked .Executions}}%)<td class="n">{{.Minutes}} min</tr>
-{{end}}</table></div>
-
-<h2>Branches</h2>
-<p class="note">Runs by the branch the change is for.</p>
-<div class="scroll"><table>
-<tr><th>Branch<th class="n">Runs<th class="n">With a failure<th class="n">With a flake</tr>
-{{range .Branches}}<tr><td class="name"><a href="{{drill "base" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Runs}}<td class="n">{{.FailedRuns}} ({{percent .FailedRuns .Runs}}%)<td class="n">{{.FlakyRuns}} ({{percent .FlakyRuns .Runs}}%)</tr>
+<tr><th>Job<th>Workflow<th class="n">Executions<th class="n">Failed<th class="n">Average time</tr>
+{{range .Jobs}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}<td class="n">{{.Executions}}<td class="n">{{.Failed}} ({{percent .Failed .Executions}}%)<td class="n">{{.Minutes}} min</tr>
 {{end}}</table></div>
 {{end}}
 </body>

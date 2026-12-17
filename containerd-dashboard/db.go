@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
-	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -14,8 +13,9 @@ import (
 //go:embed schema.sql
 var schema string
 
-// createDB writes runs to a new SQLite database at path.
-func createDB(ctx context.Context, path string, runs []Run) (err error) {
+// createDB writes runs to a new SQLite database at path. It needs the merged
+// pull requests by commit to tell which runs tested merged code.
+func createDB(ctx context.Context, path string, runs []Run, merged map[string]MergedPull) (err error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
@@ -34,7 +34,10 @@ func createDB(ctx context.Context, path string, runs []Run) (err error) {
 	}
 	defer tx.Rollback()
 	for _, r := range runs {
-		if err := insertRun(ctx, tx, r); err != nil {
+		if len(r.Jobs) == 0 {
+			continue // neither passed nor failed
+		}
+		if err := insertRun(ctx, tx, r, merged); err != nil {
 			return fmt.Errorf("run %d: %w", r.ID, err)
 		}
 	}
@@ -45,9 +48,27 @@ func createDB(ctx context.Context, path string, runs []Run) (err error) {
 	return err
 }
 
-func insertRun(ctx context.Context, tx *sql.Tx, r Run) error {
+func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedPull) error {
 	base := sql.NullString{String: r.Base, Valid: r.Base != ""}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO runs VALUES (?, ?, ?)", r.ID, sqlTime(r.CreatedAt), base); err != nil {
+	var pull sql.NullInt64
+	var source string
+	switch r.Trigger {
+	case MergeQueue:
+		source = "merge_queue"
+	case Schedule:
+		source = "scheduled"
+	case PullRequest:
+		source = "other_pr"
+		if p, ok := merged[r.Commit]; ok {
+			source = "merged_pr"
+			base = sql.NullString{String: p.Base, Valid: true}
+			pull = sql.NullInt64{Int64: int64(p.Number), Valid: true}
+		}
+	default:
+		return fmt.Errorf("unknown trigger %q", r.Trigger)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
+		r.ID, sqlTime(r.CreatedAt), r.Workflow, source, base, pull); err != nil {
 		return err
 	}
 	for _, j := range r.Jobs {
@@ -56,7 +77,7 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run) error {
 			step = sql.NullString{String: j.Failure.Step, Valid: j.Failure.Step != ""}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)",
-			j.ID, r.ID, j.Name, sqlTime(j.StartedAt), j.Seconds, outcome(r, j), step); err != nil {
+			j.ID, r.ID, j.Name, sqlTime(j.StartedAt), j.Seconds, j.Failure != nil, step); err != nil {
 			return err
 		}
 		if j.Failure == nil {
@@ -69,19 +90,6 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run) error {
 		}
 	}
 	return nil
-}
-
-// outcome returns the value of jobs.outcome for a job of r.
-func outcome(r Run, j Job) string {
-	if j.Failure == nil {
-		return "passed"
-	}
-	if slices.ContainsFunc(r.Jobs, func(later Job) bool {
-		return later.Name == j.Name && later.Failure == nil && later.StartedAt.After(j.StartedAt)
-	}) {
-		return "flaked"
-	}
-	return "failed"
 }
 
 // sqlTime formats t the way SQLite's datetime function does, so that times
