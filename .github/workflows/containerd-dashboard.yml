@@ -1,0 +1,89 @@
+name: containerd dashboard
+
+on:
+  schedule:
+    # Not on the hour, when GitHub is busy and can drop scheduled runs.
+    - cron: "7 12 * * *"
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Days of CI runs to look at
+        default: "7"
+  push:
+    branches: [main]
+    paths:
+      - containerd-dashboard/**
+      - .github/workflows/containerd-dashboard.yml
+
+permissions: {}
+
+# Two runs at once would race to push the data.
+concurrency: containerd-dashboard
+
+env:
+  DATA_BRANCH: containerd-dashboard-data
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write # to push to $DATA_BRANCH
+    outputs:
+      collect: ${{ steps.collect.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the data
+        run: |
+          if [ -n "$(git ls-remote --heads origin "$DATA_BRANCH")" ]; then
+            git fetch --depth 1 origin "$DATA_BRANCH"
+            git worktree add -B "$DATA_BRANCH" "$RUNNER_TEMP/data" FETCH_HEAD
+          else
+            git worktree add --orphan -b "$DATA_BRANCH" "$RUNNER_TEMP/data"
+          fi
+      - name: Build
+        working-directory: containerd-dashboard
+        run: go build -o "$RUNNER_TEMP/containerd-dashboard" .
+      # If only some of it fails, publish the rest. The deploy job reports it.
+      - name: Collect
+        id: collect
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: '"$RUNNER_TEMP/containerd-dashboard" collect -data "$RUNNER_TEMP/data" -days "$DAYS"'
+      - name: Save the data
+        working-directory: ${{ runner.temp }}/data
+        run: |
+          git add -A
+          git diff --cached --quiet && exit
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m 'Update containerd CI results'
+          git push origin "$DATA_BRANCH"
+      - name: Render
+        run: |
+          "$RUNNER_TEMP/containerd-dashboard" render -data "$RUNNER_TEMP/data" -out site/containerd-dashboard
+          containerd-dashboard/fetch-sqlite.sh site/containerd-dashboard/sqlite
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}containerd-dashboard/
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: Check that everything was collected
+        if: ${{ needs.build.outputs.collect != 'success' }}
+        run: |
+          echo '::error::Some runs could not be collected. See the Collect step.'
+          exit 1

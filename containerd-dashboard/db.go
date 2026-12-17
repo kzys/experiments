@@ -1,0 +1,99 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schema string
+
+// createDB writes runs to a new SQLite database at path. It needs the merged
+// pull requests by commit to tell which runs tested merged code.
+func createDB(ctx context.Context, path string, runs []Run, merged map[string]MergedPull) (err error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := db.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("creating %s: %w", path, err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, r := range runs {
+		if len(r.Jobs) == 0 {
+			continue // neither passed nor failed
+		}
+		if err := insertRun(ctx, tx, r, merged); err != nil {
+			return fmt.Errorf("run %d: %w", r.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "VACUUM")
+	return err
+}
+
+func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedPull) error {
+	base := sql.NullString{String: r.Base, Valid: r.Base != ""}
+	var pull sql.NullInt64
+	var source string
+	switch r.Trigger {
+	case MergeQueue:
+		source = "merge_queue"
+	case Schedule:
+		source = "scheduled"
+	case PullRequest:
+		source = "other_pr"
+		if p, ok := merged[r.Commit]; ok {
+			source = "merged_pr"
+			base = sql.NullString{String: p.Base, Valid: true}
+			pull = sql.NullInt64{Int64: int64(p.Number), Valid: true}
+		}
+	default:
+		return fmt.Errorf("unknown trigger %q", r.Trigger)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
+		r.ID, sqlTime(r.CreatedAt), r.Workflow, source, base, pull); err != nil {
+		return err
+	}
+	for _, j := range r.Jobs {
+		var step sql.NullString
+		if j.Failure != nil {
+			step = sql.NullString{String: j.Failure.Step, Valid: j.Failure.Step != ""}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)",
+			j.ID, r.ID, j.Name, sqlTime(j.StartedAt), j.Seconds, j.Failure != nil, step); err != nil {
+			return err
+		}
+		if j.Failure == nil {
+			continue
+		}
+		for _, t := range j.Failure.Tests {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO failed_tests VALUES (?, ?, ?)", j.ID, topLevelTest(t), t); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sqlTime formats t the way SQLite's datetime function does, so that times
+// compare as strings.
+func sqlTime(t time.Time) string {
+	return t.UTC().Format(time.DateTime)
+}

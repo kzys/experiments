@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>containerd CI failures</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="failures.js"></script>
+</head>
+<body>
+<h1>containerd CI failures</h1>
+<p class="note"><a href="./">Summary</a> · <a href="ci.db.gz">Download the SQLite database</a></p>
+<p id="status" role="status">Loading the database…</p>
+<noscript><p>This page needs JavaScript. The database can be opened with any SQLite client.</p></noscript>
+
+<div id="app" hidden>
+<form id="filters">
+<label>Tested code <select name="source"><option value="">Any<option value="expected">All that should pass<option value="merge_queue">Merge queue<option value="merged_pr">Merged PRs<option value="scheduled">Scheduled<option value="other_pr">Other PR commits</select></label>
+<label>Workflow <select name="workflow"></select></label>
+<label>Test <input name="test" list="tests" size="32" placeholder="Any"></label>
+<label>Job <select name="job"></select></label>
+<label>Step <select name="step"></select></label>
+<label>Branch <select name="base"></select></label>
+<label>From <input name="from" type="date"></label>
+<label>Before <input name="to" type="date"></label>
+<button type="reset">Clear</button>
+</form>
+<datalist id="tests"></datalist>
+<p id="count" role="status"></p>
+<div class="scroll" id="failures"></div>
+
+<h2>Query</h2>
+<p class="note">Run your own SQL. It runs in your browser, on a copy of the database.</p>
+<details><summary>Tables</summary><pre id="schema"></pre></details>
+<form id="query">
+<textarea name="sql" rows="8" aria-label="SQL">SELECT t.test, r.base, r.source, count(DISTINCT r.id) AS failed_runs
+FROM failed_tests t
+JOIN jobs j ON j.id = t.job_id
+JOIN expected_runs r ON r.id = j.run_id
+GROUP BY t.test, r.base, r.source
+ORDER BY failed_runs DESC
+LIMIT 50</textarea>
+<button>Run</button>
+</form>
+<p id="error" class="error" role="alert"></p>
+<div class="scroll" id="result"></div>
+</div>
+</body>
+</html>
