@@ -2,7 +2,8 @@ name: containerd dashboard
 
 on:
   schedule:
-    - cron: "0 12 * * *"
+    # Not on the hour, when GitHub is busy and can drop scheduled runs.
+    - cron: "7 12 * * *"
       timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
