@@ -2,7 +2,8 @@ name: containerd dashboard
 
 on:
   schedule:
-    - cron: "23 11 * * *"
+    - cron: "0 12 * * *"
+      timezone: America/Los_Angeles
   workflow_dispatch:
     inputs:
       days:
