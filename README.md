@@ -38,3 +38,11 @@ account with evernote-backup, export it to ENEX, and convert that to plain
 HTML pages with attachments as ordinary files.
 
 See [bye-evernote/README.md](bye-evernote/README.md) for the steps.
+
+## containerd-dashboard
+
+Static pages about flaky tests in containerd's CI, rebuilt daily by GitHub
+Actions, with a SQLite database that can be queried in the browser.
+
+See [containerd-dashboard/README.md](containerd-dashboard/README.md) for where
+the data comes from and how to run it.

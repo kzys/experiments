@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>containerd CI flakes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>containerd CI flakes</h1>
+<p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions/workflows/ci.yml">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
+<p>A job flaked if it failed and then passed when someone ran it again on the same commit. Failures that nobody ran again are not counted, so the real numbers are higher. Jobs that time out count as failed; cancelled runs are left out. Follow a link in the tables or the chart to see the failures behind it, or <a href="failures.html">search all of them</a>.</p>
+{{if not .Runs}}<p>No runs collected yet.</p>{{else}}
+<div class="tiles">
+<div class="tile"><span>CI runs since {{day .Since}}</span><b>{{.Runs}}</b></div>
+<div class="tile"><span>Runs with a flake</span><b>{{percent .FlakyRuns .Runs}}%</b></div>
+<div class="tile"><span>Flaked jobs</span><b>{{.FlakedJobs}}</b></div>
+</div>
+
+{{with .Weeks}}{{$max := $.AxisMax}}
+<h2>Runs with a flake, by week</h2>
+<p class="note">Share of CI runs, for the seven days from each date. Recent weeks can still go up as jobs are run again.</p>
+<div class="chart">
+<div class="grid" style="top: 0"><span class="axis">{{$max}}%</span></div>
+<div class="grid" style="top: 50%"><span class="axis">{{half $max}}%</span></div>
+<div class="grid" style="top: 100%"><span class="axis">0%</span></div>
+<div class="cols">
+{{range .}}{{$p := percent .FlakyRuns .Runs}}<a class="col" href="{{drill "outcome" "flaked" "from" (isoday .Start) "to" (weekend .Start)}}"><div class="bar" style="height: {{percent $p $max}}%"></div><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}: {{$p}}%, {{.FlakyRuns}} of {{.Runs}} runs</span></a>
+{{end}}</div>
+</div>
+<details><summary>Show as a table</summary>
+<table><tr><th>Week from<th class="n">Runs<th class="n">With a flake<th class="n">Share</tr>
+{{range .}}<tr><td>{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.FlakyRuns}}<td class="n">{{percent .FlakyRuns .Runs}}%</tr>
+{{end}}</table></details>
+{{end}}
+
+<h2>Flaky tests</h2>
+<p class="note">Tests that failed in a flaked job since {{day .Since}}. Several can fail in one job.</p>
+<div class="scroll"><table>
+<tr><th>Test<th class="n">Flaked jobs<th class="n">Runs<th class="n">Last seen</tr>
+{{range .Tests}}<tr><td class="name"><a href="{{drill "outcome" "flaked" "test" .Name "from" (isoday $.Since)}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}<td class="n">{{.Jobs}}<td class="n">{{.Runs}}<td class="n">{{.LastSeen}}</tr>
+{{else}}<tr><td colspan="4">None.</tr>
+{{end}}</table></div>
+
+<h2>Flakes without a test name</h2>
+<p class="note">Flaked jobs whose log names no failed test, by the step that failed. Most are setup problems.</p>
+<div class="scroll"><table>
+<tr><th>Step<th class="n">Flaked jobs<th class="n">Last seen</tr>
+{{range .Steps}}<tr><td class="name"><a href="{{drill "outcome" "flaked" "step" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Jobs}}<td class="n">{{.LastSeen}}</tr>
+{{else}}<tr><td colspan="3">None.</tr>
+{{end}}</table></div>
+
+<h2>Jobs</h2>
+<p class="note">Jobs that failed at least once since {{day .Since}}. Failures include real bugs in pull requests.</p>
+<div class="scroll"><table>
+<tr><th>Job<th class="n">Executions<th class="n">Failed<th class="n">Flaked<th class="n">Average time</tr>
+{{range .Jobs}}<tr><td class="name"><a href="{{drill "job" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Executions}}<td class="n">{{.Failed}} ({{percent .Failed .Executions}}%)<td class="n">{{.Flaked}} ({{percent .Flaked .Executions}}%)<td class="n">{{.Minutes}} min</tr>
+{{end}}</table></div>
+
+<h2>Branches</h2>
+<p class="note">Runs by the branch the change is for.</p>
+<div class="scroll"><table>
+<tr><th>Branch<th class="n">Runs<th class="n">With a failure<th class="n">With a flake</tr>
+{{range .Branches}}<tr><td class="name"><a href="{{drill "base" .Name "from" (isoday $.Since)}}">{{.Name}}</a><td class="n">{{.Runs}}<td class="n">{{.FailedRuns}} ({{percent .FailedRuns .Runs}}%)<td class="n">{{.FlakyRuns}} ({{percent .FlakyRuns .Runs}}%)</tr>
+{{end}}</table></div>
+{{end}}
+</body>
+</html>
