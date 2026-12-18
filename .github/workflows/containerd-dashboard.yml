@@ -64,6 +64,8 @@ jobs:
           git push origin "$DATA_BRANCH"
       - name: Render
         run: |
+          mkdir -p site
+          cp index.html index.json site/
           "$RUNNER_TEMP/containerd-dashboard" render -data "$RUNNER_TEMP/data" -out site/containerd-dashboard
           containerd-dashboard/fetch-sqlite.sh site/containerd-dashboard/sqlite
       - uses: actions/upload-pages-artifact@v5

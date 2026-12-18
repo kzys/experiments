@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>experiments</title>
+<style>
+  :root { color-scheme: light dark; --fg: #222; --muted: #777; --bg: #fdfcf9; --link: #1a5fb4; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #ddd; --muted: #999; --bg: #161616; --link: #78aeed; }
+  }
+  body { margin: 0 auto; max-width: 40rem; padding: 3rem 1.25rem; font: 17px/1.6 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1rem; margin: 2.5rem 0 .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { margin: 0 0 1rem; }
+  .desc { color: var(--muted); font-size: .92rem; }
+</style>
+</head>
+<body>
+<h1>experiments</h1>
+<p>Small projects that don't need a repository of their own yet.
+<a href="https://github.com/kzys/experiments">Source on GitHub</a>.</p>
+
+<h2>Pages</h2>
+<ul id="pages"></ul>
+
+<h2>Source only</h2>
+<ul id="source"></ul>
+
+<script>
+// Renders the projects in index.json, which other sites can read too. A
+// project's "page", when present, is its page's path under this site.
+// Keep index.json in step with README.md. This site deploys with the
+// containerd dashboard workflow: daily, or when that workflow runs.
+const source = "https://github.com/kzys/experiments/tree/main/";
+
+function item(project) {
+  const li = document.createElement("li");
+  const a = document.createElement("a");
+  a.href = project.page || source + project.name;
+  a.textContent = project.name;
+  const d = document.createElement("div");
+  d.className = "desc";
+  d.textContent = project.description;
+  li.append(a, d);
+  return li;
+}
+
+async function main() {
+  const pages = document.getElementById("pages");
+  const rest = document.getElementById("source");
+  try {
+    const res = await fetch("index.json");
+    if (!res.ok) throw new Error(res.status);
+    for (const p of (await res.json()).projects) {
+      (p.page ? pages : rest).append(item(p));
+    }
+  } catch (e) {
+    rest.innerHTML = '<li class="desc">Couldn\'t load index.json. See the source on GitHub.</li>';
+  }
+}
+
+main();
+</script>
+</body>
+</html>
