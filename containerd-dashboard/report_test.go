@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,8 +31,15 @@ func TestReport(t *testing.T) {
 	retried.Jobs = append(retried.Jobs, Job{ID: 9999, Name: "Integration", StartedAt: now, Seconds: 600})
 	mergedToMain := run(PullRequest, "CI", "", 3, "TestA")
 	mergedToMain.Commit = "merged to main"
+	// All of the tests failed together, so none is counted on its own.
+	together := []string{"TestA/z"}
+	for i := range 9 {
+		together = append(together, fmt.Sprintf("TestTogether%d", i))
+	}
+	mass := run(PullRequest, "CI", "", 4, together...)
+	mass.Commit = "merged to main"
 	setup := run(MergeQueue, "CI", "main", 1, "x")
-	setup.Jobs[0].Failure.Tests = nil
+	setup.Jobs[0].Failure = &Failure{Step: "Run org/action@0123456789abcdef0123456789abcdef01234567"}
 	empty := run(Schedule, "Nightly", "main", 1)
 	empty.Jobs = nil
 	runs := []Run{
@@ -40,9 +48,15 @@ func TestReport(t *testing.T) {
 		run(MergeQueue, "CI", "main", 40, "TestOld"),
 		setup,
 		mergedToMain,
+		mass,
 		retried,
 		run(PullRequest, "CI", "main", 1, "TestBroken"),
-		run(Schedule, "Windows periodic", "main", 1, "TestWin"),
+		run(MergeQueue, "CI", "main", 10, "TestOlder"),
+		run(Schedule, "Windows periodic", "main", 3, "TestWin", "TestWinFixed"),
+		run(Schedule, "Windows periodic", "main", 2, "TestWin"),
+		run(Schedule, "Windows periodic", "main", 40, "TestWin"),
+		run(Schedule, "Hyper-V", "main", 2, "TestHyperV"),
+		run(Schedule, "Hyper-V", "main", 1),
 		empty,
 	}
 	merged := map[string]MergedPull{"merged": {Number: 7, Base: "release/2.4"}, "merged to main": {Number: 8, Base: "main"}}
@@ -57,25 +71,37 @@ func TestReport(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []Group{
-		{Base: "main", Source: "merge_queue", Workflow: "CI", Runs: 3, Failed: 2, LastPassed: "2026-12-14"},
-		{Base: "main", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1},
-		{Base: "release/2.4", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1},
-		{Base: "main", Source: "scheduled", Workflow: "Windows periodic", Runs: 1, Failed: 1,
-			Tests: []GroupTest{{Name: "TestWin", Runs: 1, LastSeen: "2026-12-16"}}},
+		{Base: "main", Source: "merge_queue", Workflow: "CI", Runs: 4, Failed: 3, Latest: "2026-12-16", FailedInARow: 2},
+		{Base: "main", Source: "merged_pr", Workflow: "CI", Runs: 2, Failed: 2, Latest: "2026-12-14", FailedInARow: 2},
+		{Base: "release/2.4", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1, Latest: "2026-12-15", FailedInARow: 1},
+		{Base: "main", Source: "scheduled", Workflow: "Hyper-V", Runs: 2, Failed: 1, Latest: "2026-12-16",
+			Tests: []GroupTest{{Name: "TestHyperV", Runs: 1, LastSeen: "2026-12-15"}}},
+		{Base: "main", Source: "scheduled", Workflow: "Windows periodic", Runs: 2, Failed: 2, Latest: "2026-12-15", FailedInARow: 3,
+			Tests: []GroupTest{
+				{Name: "TestWin", Runs: 2, LastSeen: "2026-12-15", InLatest: true},
+				{Name: "TestWinFixed", Runs: 1, LastSeen: "2026-12-14"},
+			}},
 	}, rep.Groups)
 	assert.Equal(t, []TestRow{
-		{Name: "TestA", Subtests: []string{"x", "y"}, Runs: 3, ByGroup: []int{1, 1, 1}, LastSeen: "2026-12-16"},
-		{Name: "<b>spec with spaces", Runs: 1, ByGroup: []int{1, 0, 0}, LastSeen: "2026-12-16"},
+		{Name: "TestA", Subtests: []string{"x", "y"}, Runs: 3, Recent: 3, ByGroup: []int{1, 1, 1}, LastSeen: "2026-12-16"},
+		{Name: "<b>spec with spaces", Runs: 1, Recent: 1, ByGroup: []int{1, 0, 0}, LastSeen: "2026-12-16"},
+		{Name: "TestOlder", Runs: 1, ByGroup: []int{1, 0, 0}, LastSeen: "2026-12-07"},
 	}, rep.Tests)
-	assert.Equal(t, []StepRow{{Name: "Run", Jobs: 1, LastSeen: "2026-12-16"}}, rep.Steps)
+	assert.Equal(t, rep.Tests[:2], rep.RecentTests())
+	assert.Equal(t, rep.Tests[2:], rep.OlderTests())
+	assert.Equal(t, []MassFailure{
+		{RunID: mass.ID, JobID: mass.Jobs[0].ID, Job: "Integration", Base: "main", Tests: 10, Date: "2026-12-13"},
+	}, rep.MassFailures)
+	assert.Equal(t, []StepRow{{Name: "Run org/action", Jobs: 1, LastSeen: "2026-12-16"}}, rep.Steps)
 	assert.Equal(t, []JobRow{
-		{Workflow: "CI", Name: "Integration", Executions: 6, Failed: 4, Minutes: 10},
-		{Workflow: "Windows periodic", Name: "Integration", Executions: 1, Failed: 1, Minutes: 10},
+		{Workflow: "CI", Name: "Integration", Executions: 8, Failed: 6, Minutes: 10},
+		{Workflow: "Windows periodic", Name: "Integration", Executions: 2, Failed: 2, Minutes: 10},
+		{Workflow: "Hyper-V", Name: "Integration", Executions: 2, Failed: 1, Minutes: 10},
 	}, rep.Jobs)
 
 	require.Len(t, rep.Weeks, 5, "the week that started before the data is left out")
-	assert.Equal(t, 1, rep.Weeks[4].Runs)
-	assert.Equal(t, 1, rep.Weeks[4].Failed)
+	assert.Equal(t, 2, rep.Weeks[4].Runs)
+	assert.Equal(t, 2, rep.Weeks[4].Failed)
 	assert.Equal(t, 100, rep.AxisMax())
 
 	require.NoError(t, renderSite(t.Context(), dir, runs, merged, now))

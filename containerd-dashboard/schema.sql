@@ -22,7 +22,7 @@ CREATE TABLE jobs (
   started_at TEXT NOT NULL,
   seconds INTEGER NOT NULL,
   failed INTEGER NOT NULL CHECK (failed IN (0, 1)),
-  step TEXT -- the first step that failed, if known
+  step TEXT -- the first step that failed, if known, without the commit of an action
 ) STRICT;
 
 CREATE INDEX jobs_by_run ON jobs (run_id);
@@ -34,6 +34,17 @@ CREATE TABLE failed_tests (
   subtest TEXT NOT NULL, -- the full name; same as test if there is no subtest
   PRIMARY KEY (job_id, subtest)
 ) STRICT, WITHOUT ROWID;
+
+-- Jobs in which so many tests failed that they probably share one cause.
+CREATE VIEW mass_failures AS
+SELECT job_id, count(DISTINCT test) AS tests
+FROM failed_tests
+GROUP BY job_id HAVING tests >= 10;
+
+-- The failed tests of all other jobs.
+CREATE VIEW separate_failures AS
+SELECT * FROM failed_tests
+WHERE job_id NOT IN (SELECT job_id FROM mass_failures);
 
 -- Runs that should have passed. One failed if any of its jobs did, even if the
 -- job passed when it was run again.

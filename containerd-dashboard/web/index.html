@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>containerd CI failures on merged code</title>
 <link rel="stylesheet" href="style.css">
+<script type="module" src="sort.js"></script>
 </head>
 <body>
 <h1>containerd CI failures on merged code</h1>
@@ -30,34 +31,45 @@
 </div>
 <details><summary>Show as a table</summary>
 <table><tr><th>Week from<th class="n">Runs<th class="n">Failed<th class="n">Share</tr>
-{{range .}}<tr><td>{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
+{{range .}}<tr><td data-sort="{{isoday .Start}}">{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
 {{end}}</table></details>
 {{end}}
 
 <h2>Branches</h2>
 <p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
 <div class="scroll"><table>
-<tr><th>Branch<th>Tested by<th class="n">Runs<th class="n">Failed<th class="n">Last passed</tr>
-{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a><td class="n">{{.Runs}}<td class="n">{{.Failed}} ({{percent .Failed .Runs}}%)<td class="n">{{with .LastPassed}}{{.}}{{else}}not since {{day $.Since}}{{end}}</tr>
+<tr><th>Branch<th>Tested by<th class="n">Runs<th class="n">Failed<th class="n">Share<th class="n">Latest</tr>
+{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a><td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%<td class="n" data-sort="{{.FailedInARow}} {{.Latest}}">{{if .FailedInARow}}failed{{else}}passed{{end}} {{.Latest}}{{if gt .FailedInARow 1}}, {{.FailedInARow}} in a row{{end}}</tr>
 {{end}}</table></div>
 <p class="note">Merge queue: an approved change on top of main, right before it is merged. Since November 18, 2026, it only runs builds and unit tests. Merged PRs: the commit of a pull request that was merged later, with all tests. Release branches have no merge queue.</p>
 
-{{$groups := .ChangeGroups}}{{if $groups}}
+{{$groups := .ChangeGroups}}
+{{if $groups}}
 <h2>Tests that failed</h2>
-<p class="note">Number of runs since {{day .Since}} in which each test failed, by how the branch was tested.</p>
+<p class="note">Number of runs since {{day .Since}} in which each test failed, by how the branch was tested.{{if .MassFailures}} Leaves out <a href="#together">jobs in which many tests failed together</a>, but the linked lists include them.{{end}}</p>
+{{with .RecentTests}}{{template "tests" testTable . $groups $since}}{{else}}<p>None in the last 7 days.</p>{{end}}
+{{with .OlderTests}}<details><summary>{{len .}} not seen in the last 7 days</summary>
+{{template "tests" testTable . $groups $since}}
+</details>{{end}}
+{{end}}
+
+{{with .MassFailures}}
+<h2 id="together">Many tests failed together</h2>
+<p class="note">Jobs on merged PRs and in the merge queue since {{day $.Since}} in which 10 or more tests failed, probably for one reason.</p>
 <div class="scroll"><table>
-<tr><th>Test<th class="n">Total{{range $groups}}<th class="n">{{.Base}}<br>{{.Title}}{{end}}<th class="n">Last seen</tr>
-{{range $test := .Tests}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}<td class="n">{{.Runs}}{{range $i, $n := .ByGroup}}{{$g := index $groups $i}}<td class="n">{{if $n}}<a href="{{drill "base" $g.Base "source" $g.Source "test" $test.Name "from" $since}}">{{$n}}</a>{{end}}{{end}}<td class="n">{{.LastSeen}}</tr>
+<tr><th>Job<th>Branch<th class="n">Failed tests<th class="n">Date</tr>
+{{range .}}<tr><td class="name"><a href="https://github.com/containerd/containerd/actions/runs/{{.RunID}}/job/{{.JobID}}">{{.Job}}</a><td>{{.Base}}<td class="n">{{.Tests}}<td class="n">{{.Date}}</tr>
 {{end}}</table></div>
 {{end}}
 
-{{range .ScheduledGroups}}
+{{range $group := .ScheduledGroups}}
 <h2>{{.Title}} on {{.Base}}</h2>
-<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. {{with .LastPassed}}Last passed on {{.}}.{{else}}None passed.{{end}}</p>
-{{$group := .}}{{if .Tests}}<div class="scroll"><table>
-<tr><th>Test<th class="n">Failed runs<th class="n">Last seen</tr>
-{{range .Tests}}<tr><td class="name"><a href="{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Runs}} ({{percent .Runs $group.Runs}}%)<td class="n">{{.LastSeen}}</tr>
-{{end}}</table></div>{{end}}
+<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. The latest, on {{.Latest}}, {{if .FailedInARow}}failed{{else}}passed{{end}}.</p>
+{{with .CurrentTests}}<h3>Failed in the latest run</h3>
+{{template "scheduled" groupTable . $group $since}}{{else}}{{if .FailedInARow}}<p>The log of the latest run names no failed test. <a href="{{drill "base" .Base "source" "scheduled" "workflow" .Workflow "from" $since}}">See the step that failed</a>.</p>{{end}}{{end}}
+{{with .EarlierTests}}<details><summary>{{len .}} failed only in earlier runs</summary>
+{{template "scheduled" groupTable . $group $since}}
+</details>{{end}}
 {{end}}
 
 <h2>Failures without a test name</h2>
@@ -71,9 +83,17 @@
 <h2>Jobs</h2>
 <p class="note">Jobs that failed at least once since {{day .Since}}. Jobs that time out count as failed.</p>
 <div class="scroll"><table>
-<tr><th>Job<th>Workflow<th class="n">Executions<th class="n">Failed<th class="n">Average time</tr>
-{{range .Jobs}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}<td class="n">{{.Executions}}<td class="n">{{.Failed}} ({{percent .Failed .Executions}}%)<td class="n">{{.Minutes}} min</tr>
+<tr><th>Job<th>Workflow<th class="n">Executions<th class="n">Failed<th class="n">Share<th class="n">Average time</tr>
+{{range .Jobs}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}<td class="n">{{.Executions}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Executions}}%<td class="n">{{.Minutes}} min</tr>
 {{end}}</table></div>
 {{end}}
 </body>
 </html>
+{{define "tests"}}{{$since := .Since}}{{$groups := .Groups}}<div class="scroll"><table>
+<tr><th>Test<th class="n">Last 7<br>days<th class="n">Total{{range $groups}}<th class="n">{{.Base}}<br>{{.Title}}{{end}}<th class="n">Last seen</tr>
+{{range $test := .Tests}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}<td class="n">{{with .Recent}}{{.}}{{end}}<td class="n">{{.Runs}}{{range $i, $n := .ByGroup}}{{$g := index $groups $i}}<td class="n">{{if $n}}<a href="{{drill "base" $g.Base "source" $g.Source "test" $test.Name "from" $since}}">{{$n}}</a>{{end}}{{end}}<td class="n">{{.LastSeen}}</tr>
+{{end}}</table></div>{{end}}
+{{define "scheduled"}}{{$since := .Since}}{{$group := .Group}}<div class="scroll"><table>
+<tr><th>Test<th class="n">Failed runs<th class="n">Share<th class="n">Last seen</tr>
+{{range .Tests}}<tr><td class="name"><a href="{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Runs}}<td class="n">{{percent .Runs $group.Runs}}%<td class="n">{{.LastSeen}}</tr>
+{{end}}</table></div>{{end}}

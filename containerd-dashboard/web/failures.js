@@ -1,4 +1,5 @@
 import sqlite3InitModule from "./sqlite/index.mjs";
+import { makeSortable } from "./sort.js";
 
 const maxRows = 500;
 const sources = { merge_queue: "Merge queue", merged_pr: "Merged PR", scheduled: "Scheduled", other_pr: "Other PR commit" };
@@ -34,6 +35,7 @@ function table(columns, rows) {
     const tr = t.insertRow();
     for (const cell of row) tr.insertCell().append(cell ?? "");
   }
+  makeSortable(t);
   return t;
 }
 

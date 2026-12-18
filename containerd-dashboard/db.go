@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"regexp"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -74,7 +75,7 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedP
 	for _, j := range r.Jobs {
 		var step sql.NullString
 		if j.Failure != nil {
-			step = sql.NullString{String: j.Failure.Step, Valid: j.Failure.Step != ""}
+			step = sql.NullString{String: stepName(j.Failure.Step), Valid: j.Failure.Step != ""}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)",
 			j.ID, r.ID, j.Name, sqlTime(j.StartedAt), j.Seconds, j.Failure != nil, step); err != nil {
@@ -90,6 +91,14 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedP
 		}
 	}
 	return nil
+}
+
+var actionCommitRE = regexp.MustCompile(`@[0-9a-f]{40}$`)
+
+// stepName strips the commit that an action is pinned to, so that a step keeps
+// its name when the action is updated.
+func stepName(step string) string {
+	return actionCommitRE.ReplaceAllString(step, "")
 }
 
 // sqlTime formats t the way SQLite's datetime function does, so that times

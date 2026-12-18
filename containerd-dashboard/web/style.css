@@ -9,6 +9,7 @@
 body { margin: 0 auto; max-width: 64rem; padding: 2rem 1rem 4rem; background: var(--surface); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 h1 { font-size: 1.6rem; margin: 0; }
 h2 { font-size: 1.15rem; margin: 2.5rem 0 .25rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
 p { margin: .25rem 0 1rem; max-width: 45rem; }
 a { color: inherit; }
 .note, th, .tile span, .axis, .x { color: var(--muted); }
@@ -19,6 +20,12 @@ a { color: inherit; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: .4rem .75rem .4rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font-weight: 500; white-space: nowrap; }
+th button { position: relative; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+th button:hover, th[aria-sort] button { color: var(--text); }
+th[aria-sort] button::after { position: absolute; bottom: 0; left: 100%; }
+th.n[aria-sort] button::after { left: auto; right: 100%; }
+th[aria-sort=ascending] button::after { content: "↑"; }
+th[aria-sort=descending] button::after { content: "↓"; }
 .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .name { overflow-wrap: anywhere; min-width: 16rem; }
 summary { cursor: pointer; }
