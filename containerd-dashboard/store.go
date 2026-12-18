@@ -45,8 +45,17 @@ type Job struct {
 	Name      string    `json:"name"`
 	StartedAt time.Time `json:"started_at"`
 	Seconds   int       `json:"seconds"`
+	// Steps are those that took at least slowStep. It is nil if they weren't
+	// collected, as in older data, and empty if there were none.
+	Steps []Step `json:"steps"`
 	// Failure is nil if the job passed.
 	Failure *Failure `json:"failure,omitempty"`
+}
+
+// A Step is a step of a job that took a while.
+type Step struct {
+	Name    string `json:"name"`
+	Seconds int    `json:"seconds"`
 }
 
 // A Failure says what made a job fail.
