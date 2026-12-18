@@ -1,0 +1,25 @@
+{
+  "projects": [
+    {
+      "name": "containerd-dashboard",
+      "description": "containerd's CI failures on merged code, rebuilt daily.",
+      "page": "containerd-dashboard/"
+    },
+    {
+      "name": "herdr-panel",
+      "description": "A touch display that shows herdr's agents as a pixel-art tower."
+    },
+    {
+      "name": "speaker",
+      "description": "The same board as a small speaker that listens for a wake word."
+    },
+    {
+      "name": "music",
+      "description": "A Jellyfin audio client for the Anbernic RG35xx Plus."
+    },
+    {
+      "name": "bye-evernote",
+      "description": "Scripts to get everything out of Evernote."
+    }
+  ]
+}
