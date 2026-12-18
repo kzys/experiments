@@ -41,8 +41,8 @@ See [bye-evernote/README.md](bye-evernote/README.md) for the steps.
 
 ## containerd-dashboard
 
-Static pages about containerd's CI failures on merged code, rebuilt daily by
-GitHub Actions, with a SQLite database that can be queried in the browser.
+Static pages about containerd's CI failures on merged code, rebuilt every 6 hours
+by GitHub Actions, with a SQLite database that can be queried in the browser.
 
 See [containerd-dashboard/README.md](containerd-dashboard/README.md) for where
 the data comes from and how to run it.

@@ -17,7 +17,7 @@ failed.
 
 ## How it works
 
-The [workflow](../.github/workflows/containerd-dashboard.yml) runs daily:
+The [workflow](../.github/workflows/containerd-dashboard.yml) runs every 6 hours:
 
 1. `collect` reads CI runs, jobs and the logs of failed jobs from GitHub's API,
    and adds them to the `containerd-dashboard-data` branch, in one file of JSON
