@@ -68,8 +68,8 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedP
 	default:
 		return fmt.Errorf("unknown trigger %q", r.Trigger)
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
-		r.ID, sqlTime(r.CreatedAt), r.Workflow, source, base, pull); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?)",
+		r.ID, sqlTime(r.CreatedAt), r.Workflow, source, base, pull, r.Attempt); err != nil {
 		return err
 	}
 	for _, j := range r.Jobs {
@@ -80,6 +80,11 @@ func insertRun(ctx context.Context, tx *sql.Tx, r Run, merged map[string]MergedP
 		if _, err := tx.ExecContext(ctx, "INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?)",
 			j.ID, r.ID, j.Name, sqlTime(j.StartedAt), j.Seconds, j.Failure != nil, step); err != nil {
 			return err
+		}
+		for _, s := range j.Steps {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO steps VALUES (?, ?, ?)", j.ID, stepName(s.Name), s.Seconds); err != nil {
+				return err
+			}
 		}
 		if j.Failure == nil {
 			continue

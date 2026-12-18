@@ -21,6 +21,9 @@ const parallelRuns = 4
 // summaryJob only reports whether other jobs failed.
 const summaryJob = "Report required job statuses"
 
+// slowStep is how long a step has to take to be stored. Most take seconds.
+const slowStep = time.Minute
+
 // A workflow is one of containerd's workflows to collect runs of.
 type workflow struct {
 	file     string
@@ -124,10 +127,12 @@ func collectDay(ctx context.Context, gh *client, st store, bases map[string]stri
 			}
 			mu.Lock()
 			old := known[r.ID]
-			if old.Attempt >= r.RunAttempt {
-				// The jobs are known, but the base may not have been.
+			// What is stored wins, since a fork can be deleted or its branch
+			// reused later.
+			run.Base = cmp.Or(old.Base, run.Base)
+			if old.Attempt >= r.RunAttempt && !lacksSteps(old) {
+				// Save it anyway, since the base may not have been known.
 				run.Attempt, run.Jobs = old.Attempt, old.Jobs
-				run.Base = cmp.Or(old.Base, run.Base)
 				known[r.ID] = run
 				mu.Unlock()
 				continue
@@ -173,6 +178,11 @@ func finished(r apiRun) bool {
 	}
 }
 
+// lacksSteps reports whether a run was stored before steps were.
+func lacksSteps(r Run) bool {
+	return slices.ContainsFunc(r.Jobs, func(j Job) bool { return j.Steps == nil })
+}
+
 // collectJobs returns the jobs of a run that passed or failed. It reads the
 // logs of failed jobs, except for the known ones.
 func collectJobs(ctx context.Context, gh *client, runID int64, known []Job) ([]Job, error) {
@@ -199,7 +209,7 @@ func collectJobs(ctx context.Context, gh *client, runID int64, known []Job) ([]J
 			continue
 		}
 		if k := slices.IndexFunc(known, func(old Job) bool { return old.ID == j.ID }); k >= 0 {
-			jobs[i] = known[k]
+			jobs[i].Failure = known[k].Failure
 			continue
 		}
 		if j.Failure.Tests, err = gh.failedTests(ctx, j.ID); err != nil {
@@ -234,6 +244,15 @@ func finishedJobs(latest []apiJob) []Job {
 			Name:      j.Name,
 			StartedAt: j.StartedAt,
 			Seconds:   int(j.CompletedAt.Sub(j.StartedAt).Seconds()),
+			Steps:     []Step{},
+		}
+		for _, s := range j.Steps {
+			if s.StartedAt.IsZero() || s.CompletedAt.IsZero() {
+				continue
+			}
+			if d := s.CompletedAt.Sub(s.StartedAt); d >= slowStep {
+				job.Steps = append(job.Steps, Step{Name: s.Name, Seconds: int(d.Seconds())})
+			}
 		}
 		switch j.Conclusion {
 		case "success":

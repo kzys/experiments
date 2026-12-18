@@ -32,7 +32,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return map[string]any{
 			"id": id, "name": name, "conclusion": conclusion,
 			"started_at": "2026-12-16T" + started + ":00Z", "completed_at": "2026-12-16T23:00:00Z",
-			"steps": []map[string]any{{"name": "Set up", "conclusion": "success"}, {"name": "Run tests", "conclusion": conclusion}},
+			"steps": []map[string]any{
+				{"name": "Set up", "conclusion": "success", "started_at": "2026-12-16T20:00:00Z", "completed_at": "2026-12-16T20:00:59Z"},
+				{"name": "Run tests", "conclusion": conclusion, "started_at": "2026-12-16T20:01:00Z", "completed_at": "2026-12-16T20:03:00Z"},
+				{"name": "Clean up", "conclusion": "skipped", "started_at": nil, "completed_at": nil},
+			},
 		}
 	}
 	var resp any
@@ -135,9 +139,26 @@ func TestCollect(t *testing.T) {
 	require.Len(t, runs[0].Jobs, 3)
 	assert.Equal(t, "Build", runs[0].Jobs[0].Name)
 	assert.Nil(t, runs[0].Jobs[0].Failure)
+	assert.Equal(t, []Step{{Name: "Run tests", Seconds: 120}}, runs[0].Jobs[0].Steps)
 	assert.Equal(t, &Failure{Step: "Run tests", Tests: []string{"TestX"}}, runs[0].Jobs[1].Failure)
 	assert.Equal(t, "Slow", runs[0].Jobs[2].Name)
 	assert.Equal(t, &Failure{Step: "Run tests"}, runs[0].Jobs[2].Failure)
+
+	// Data from before steps were collected is completed.
+	old := runs[0]
+	for i := range old.Jobs {
+		old.Jobs[i].Steps = nil
+	}
+	old.Base = "release/9.9"
+	require.NoError(t, st.save(now.AddDate(0, 0, -1).Truncate(24*time.Hour), []Run{old}))
+	require.NoError(t, collect(t.Context(), c, st, now, 2))
+	runs, err = st.loadAll()
+	require.NoError(t, err)
+	for _, j := range runs[0].Jobs {
+		assert.NotEmpty(t, j.Steps, j.Name)
+	}
+	assert.Equal(t, []string{"TestX"}, runs[0].Jobs[1].Failure.Tests)
+	assert.Equal(t, "release/9.9", runs[0].Base, "the stored base is kept")
 
 	gh.rerun = true
 	require.NoError(t, collect(t.Context(), c, st, now, 2))

@@ -10,7 +10,7 @@
 <body>
 <h1>containerd CI failures on merged code</h1>
 <p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
-<p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>.</p>
+<p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>. There is also <a href="#times">how long CI takes</a>.</p>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
 {{with .Headline}}
 <div class="tiles">
@@ -86,6 +86,35 @@
 <tr><th>Job<th>Workflow<th class="n">Executions<th class="n">Failed<th class="n">Share<th class="n">Average time</tr>
 {{range .Jobs}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}<td class="n">{{.Executions}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Executions}}%<td class="n">{{.Minutes}} min</tr>
 {{end}}</table></div>
+
+{{with .WaitWeeks}}{{$max := $.WaitMax}}
+<h2 id="times">How long CI takes, by week</h2>
+<p class="note">Median time from the start of a CI run until its last job finished, for the seven days from each date. Only runs that passed on the first attempt count. Unlike the sections above, this and the slowest jobs cover all commits of pull requests, merged or not.</p>
+<div class="legend">{{range $.WaitLines}}<span><i class="{{.Class}}"></i>{{.Name}}</span>{{end}}</div>
+<div class="chart">
+<div class="grid" style="top: 0"><span class="axis">{{$max}} min</span></div>
+<div class="grid" style="top: 50%"><span class="axis">{{half $max}} min</span></div>
+<div class="grid" style="top: 100%"><span class="axis">0 min</span></div>
+<svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{{range $.WaitLines}}<polyline class="{{.Class}}" points="{{.SVG}}"/>{{end}}</svg>
+{{range $line := $.WaitLines}}{{range .Points}}<i class="dot {{$line.Class}}" style="left: {{.X}}%; top: {{.Y}}%"></i>{{end}}{{end}}
+<div class="cols">
+{{range .}}<div class="col" tabindex="0"><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}{{with .PullRequests}}{{if .Count}}<br>Pull requests: {{minutes .Median}}, {{.Count}} runs{{end}}{{end}}{{with .MergeQueue}}{{if .Count}}<br>Merge queue: {{minutes .Median}}, {{.Count}} runs{{end}}{{end}}</span></div>
+{{end}}</div>
+</div>
+<details><summary>Show as a table</summary>
+<div class="scroll"><table><tr><th>Week from<th class="n">Pull requests<br>Runs<th class="n">Pull requests<br>Median<th class="n">Pull requests<br>90th percentile<th class="n">Merge queue<br>Runs<th class="n">Merge queue<br>Median<th class="n">Merge queue<br>90th percentile</tr>
+{{range .}}<tr><td data-sort="{{isoday .Start}}">{{day .Start}}{{range .Both}}<td class="n">{{.Count}}<td class="n">{{if .Count}}{{minutes .Median}}{{end}}<td class="n">{{if .Count}}{{minutes .P90}}{{end}}{{end}}</tr>
+{{end}}</table></div></details>
+{{end}}
+
+{{with .SlowJobs}}
+<h2>Slowest jobs</h2>
+<p class="note">Jobs with a median of 10 minutes or more since {{day $.Since}}, when they passed. Change is from the 30 days before. Finishes last is how often the job was the last to finish, among the pull request runs that had it and passed on the first attempt. It is blank for fewer than 5 such runs. Step times may cover fewer days.</p>
+<div class="scroll"><table>
+<tr><th>Job<th>Workflow<th class="n">Passed<th class="n">Median<th class="n">90th<br>percentile<th class="n">Change<th class="n">Finishes<br>last</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{with .Steps}}<details><summary>{{len .}} slow step{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Name}}: {{minutes .Median}}{{end}}</ul></details>{{end}}<td>{{.Workflow}}<td class="n">{{.Times.Count}}<td class="n">{{minutes .Times.Median}}<td class="n">{{minutes .Times.P90}}<td class="n">{{with .Change}}{{change .}}{{end}}<td class="n">{{with .Last}}{{.}}%{{end}}</tr>
+{{end}}</table></div>
+{{end}}
 {{end}}
 </body>
 </html>

@@ -50,8 +50,10 @@ type apiJob struct {
 	StartedAt   time.Time `json:"started_at"`
 	CompletedAt time.Time `json:"completed_at"`
 	Steps       []struct {
-		Name       string `json:"name"`
-		Conclusion string `json:"conclusion"`
+		Name        string    `json:"name"`
+		Conclusion  string    `json:"conclusion"`
+		StartedAt   time.Time `json:"started_at"`   // zero if it never started
+		CompletedAt time.Time `json:"completed_at"` // zero if it never completed
 	} `json:"steps"`
 }
 

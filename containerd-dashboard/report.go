@@ -17,8 +17,8 @@ const (
 	maxWeeks   = 13
 )
 
-// A Report is what the summary page shows. Except for Since and the times, it
-// is only about runs that should have passed.
+// A Report is what the summary page shows. Unless noted, it is only about runs
+// that should have passed.
 type Report struct {
 	GeneratedAt time.Time
 	// Since is when the last reportDays days, or the data, started.
@@ -32,6 +32,12 @@ type Report struct {
 	MassFailures []MassFailure
 	Steps        []StepRow
 	Jobs         []JobRow
+
+	// The rest is about all commits, since a change doesn't have to be good
+	// to tell how long CI takes.
+
+	WaitWeeks []WaitWeek
+	SlowJobs  []SlowJob
 }
 
 // A Group is the runs of one workflow that tested a branch in the same way.
@@ -195,6 +201,14 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 			return Report{}, err
 		}
 		rep.Weeks = append(rep.Weeks, w)
+		wait, err := queryWaitWeek(ctx, db, w.Start)
+		if err != nil {
+			return Report{}, err
+		}
+		rep.WaitWeeks = append(rep.WaitWeeks, wait)
+	}
+	if rep.SlowJobs, err = querySlowJobs(ctx, db, rep.Since); err != nil {
+		return Report{}, err
 	}
 	if rep.Tests, err = queryTests(ctx, db, since, sqlTime(end.AddDate(0, 0, -recentDays)), rep.ChangeGroups()); err != nil {
 		return Report{}, err

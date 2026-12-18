@@ -15,6 +15,8 @@ Failures on other commits of pull requests are in the database, but not on the
 summary page. The names of failed tests come from the job's log. Jobs that time out count as
 failed.
 
+The page also shows how long CI takes, for all commits of pull requests.
+
 ## How it works
 
 The [workflow](../.github/workflows/containerd-dashboard.yml) runs every 6 hours:
@@ -33,13 +35,16 @@ The [workflow](../.github/workflows/containerd-dashboard.yml) runs every 6 hours
 The database isn't kept anywhere else, since it can always be rebuilt from the
 data branch.
 
+Steps of jobs are stored if they took at least a minute. Runs that were stored
+before steps were are read again when `collect` looks at their day.
+
 Actions' built-in token is enough. It can read public data of other
 repositories, but nothing that only containerd's maintainers can see.
 
 To collect more days, run the workflow by hand with `days` set. A day takes
 about 100 requests, and the token is limited to 5,000 an hour, so do at most 45
-days at a time. Runs already collected aren't read again, so if some fail, run
-it again an hour later.
+days at a time. Runs already collected aren't read again unless they
+lack steps, so if some fail, run it again an hour later.
 
 The repository needs Settings > Pages > Source set to "GitHub Actions".
 
