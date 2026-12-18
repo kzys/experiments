@@ -13,6 +13,7 @@ import (
 
 const (
 	reportDays = 30 // covered by everything but the weekly chart
+	recentDays = 7  // tests that failed in them are shown first
 	maxWeeks   = 13
 )
 
@@ -25,21 +26,26 @@ type Report struct {
 	// Groups has the runs on changes first, then the scheduled ones.
 	Groups []Group
 	Weeks  []Week // of merged pull requests to main
-	// Tests are the tests that failed in runs on changes.
-	Tests []TestRow
-	Steps []StepRow
-	Jobs  []JobRow
+	// Tests are the tests that failed in runs on changes, except in
+	// MassFailures.
+	Tests        []TestRow
+	MassFailures []MassFailure
+	Steps        []StepRow
+	Jobs         []JobRow
 }
 
 // A Group is the runs of one workflow that tested a branch in the same way.
 type Group struct {
-	Base       string
-	Source     string // as in runs.source
-	Workflow   string
-	Runs       int
-	Failed     int
-	LastPassed string      // a date, or empty if no run passed
-	Tests      []GroupTest // only for scheduled runs
+	Base     string
+	Source   string // as in runs.source
+	Workflow string
+	Runs     int
+	Failed   int
+	Latest   string // the date of the latest run
+	// FailedInARow counts the failed runs since the last one that passed, even
+	// those before the report's period. It is 0 if the latest run passed.
+	FailedInARow int
+	Tests        []GroupTest // only for scheduled runs
 }
 
 // Title names the group.
@@ -57,11 +63,22 @@ func (g Group) Title() string {
 // Scheduled reports whether the group tests the branch itself.
 func (g Group) Scheduled() bool { return g.Source == "scheduled" }
 
+// CurrentTests returns the tests that failed in the latest run.
+func (g Group) CurrentTests() []GroupTest {
+	return slices.DeleteFunc(slices.Clone(g.Tests), func(t GroupTest) bool { return !t.InLatest })
+}
+
+// EarlierTests returns the tests that only failed before the latest run.
+func (g Group) EarlierTests() []GroupTest {
+	return slices.DeleteFunc(slices.Clone(g.Tests), func(t GroupTest) bool { return t.InLatest })
+}
+
 // A GroupTest counts the runs of a group in which a test failed.
 type GroupTest struct {
 	Name     string
 	Runs     int
 	LastSeen string
+	InLatest bool // whether it failed in the latest run of the group
 }
 
 // A Week counts the runs created in the seven days from Start.
@@ -76,8 +93,19 @@ type TestRow struct {
 	Name     string
 	Subtests []string // without the name of the test
 	Runs     int
+	Recent   int   // runs in the last recentDays days
 	ByGroup  []int // runs, in the order of ChangeGroups
 	LastSeen string
+}
+
+// A MassFailure is a job in which many tests failed, probably for one reason.
+type MassFailure struct {
+	RunID int64
+	JobID int64
+	Job   string
+	Base  string
+	Tests int
+	Date  string
 }
 
 // A StepRow counts the jobs that failed in a step without naming a test.
@@ -104,6 +132,17 @@ func (r Report) ChangeGroups() []Group {
 // ScheduledGroups returns the groups that are scheduled.
 func (r Report) ScheduledGroups() []Group {
 	return slices.DeleteFunc(slices.Clone(r.Groups), func(g Group) bool { return !g.Scheduled() })
+}
+
+// RecentTests returns the tests that failed in the last recentDays days.
+func (r Report) RecentTests() []TestRow {
+	return slices.DeleteFunc(slices.Clone(r.Tests), func(t TestRow) bool { return t.Recent == 0 })
+}
+
+// OlderTests returns the tests that only failed before the last recentDays
+// days.
+func (r Report) OlderTests() []TestRow {
+	return slices.DeleteFunc(slices.Clone(r.Tests), func(t TestRow) bool { return t.Recent > 0 })
 }
 
 // Headline returns the runs of merged pull requests to main, or nil if there
@@ -157,7 +196,19 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		}
 		rep.Weeks = append(rep.Weeks, w)
 	}
-	if rep.Tests, err = queryTests(ctx, db, since, rep.ChangeGroups()); err != nil {
+	if rep.Tests, err = queryTests(ctx, db, since, sqlTime(end.AddDate(0, 0, -recentDays)), rep.ChangeGroups()); err != nil {
+		return Report{}, err
+	}
+
+	rep.MassFailures, err = query(ctx, db, func(scan scanFunc) (row MassFailure, err error) {
+		err = scan(&row.RunID, &row.JobID, &row.Job, &row.Base, &row.Tests, &row.Date)
+		return row, err
+	}, `
+		SELECT r.id, j.id, j.name, coalesce(r.base, 'unknown'), m.tests, date(r.created_at)
+		FROM mass_failures m JOIN jobs j ON j.id = m.job_id JOIN runs r ON r.id = j.run_id
+		WHERE r.source IN ('merge_queue', 'merged_pr') AND r.created_at >= ?
+		ORDER BY r.created_at DESC, j.id`, since)
+	if err != nil {
 		return Report{}, err
 	}
 
@@ -191,14 +242,18 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 
 func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error) {
 	groups, err := query(ctx, db, func(scan scanFunc) (g Group, err error) {
-		err = scan(&g.Base, &g.Source, &g.Workflow, &g.Runs, &g.Failed, &g.LastPassed)
+		err = scan(&g.Base, &g.Source, &g.Workflow, &g.Runs, &g.Failed, &g.Latest, &g.FailedInARow)
 		return g, err
 	}, `
-		SELECT coalesce(base, 'unknown'), source, workflow, count(*), count(*) FILTER (WHERE failed),
-		       coalesce(date(max(created_at) FILTER (WHERE NOT failed)), '')
-		FROM expected_runs
-		WHERE created_at >= ?
-		GROUP BY 1, 2, 3`, since)
+		SELECT branch, source, workflow, count(*) FILTER (WHERE created_at >= ?1) AS runs,
+		       count(*) FILTER (WHERE failed AND created_at >= ?1), date(max(created_at)),
+		       count(*) FILTER (WHERE failed AND created_at > coalesce(passed_at, ''))
+		FROM (
+		  SELECT *, coalesce(base, 'unknown') AS branch,
+		         max(created_at) FILTER (WHERE NOT failed)
+		           OVER (PARTITION BY coalesce(base, 'unknown'), source, workflow) AS passed_at
+		  FROM expected_runs)
+		GROUP BY 1, 2, 3 HAVING runs > 0`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -224,12 +279,15 @@ func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error)
 			continue
 		}
 		groups[i].Tests, err = query(ctx, db, func(scan scanFunc) (t GroupTest, err error) {
-			err = scan(&t.Name, &t.Runs, &t.LastSeen)
+			err = scan(&t.Name, &t.Runs, &t.LastSeen, &t.InLatest)
 			return t, err
 		}, `
-			SELECT t.test, count(DISTINCT r.id) AS runs, date(max(r.created_at))
+			SELECT t.test, count(DISTINCT r.id) AS runs, date(max(r.created_at)),
+			       max(r.created_at) = (
+			         SELECT max(created_at) FROM runs
+			         WHERE source = 'scheduled' AND workflow = ?1 AND coalesce(base, 'unknown') = ?2)
 			FROM failed_tests t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
-			WHERE r.source = 'scheduled' AND r.workflow = ? AND coalesce(r.base, 'unknown') = ? AND r.created_at >= ?
+			WHERE r.source = 'scheduled' AND r.workflow = ?1 AND coalesce(r.base, 'unknown') = ?2 AND r.created_at >= ?3
 			GROUP BY t.test ORDER BY runs DESC, t.test`, g.Workflow, g.Base, since)
 		if err != nil {
 			return nil, err
@@ -239,27 +297,28 @@ func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error)
 }
 
 // queryTests returns the tests that failed in the groups, which must not be
-// scheduled ones.
-func queryTests(ctx context.Context, db *sql.DB, since string, groups []Group) ([]TestRow, error) {
+// scheduled ones. Those that failed most since recent come first.
+func queryTests(ctx context.Context, db *sql.DB, since, recent string, groups []Group) ([]TestRow, error) {
 	tests, err := query(ctx, db, func(scan scanFunc) (row TestRow, err error) {
 		var subtests sql.NullString
-		err = scan(&row.Name, &row.Runs, &row.LastSeen, &subtests)
+		err = scan(&row.Name, &row.Runs, &row.Recent, &row.LastSeen, &subtests)
 		if subtests.Valid {
 			row.Subtests = strings.Split(subtests.String, "\n")
 		}
 		row.ByGroup = make([]int, len(groups))
 		return row, err
 	}, `
-		SELECT t.test, count(DISTINCT r.id) AS runs, date(max(r.created_at)),
+		SELECT t.test, count(DISTINCT r.id) AS runs,
+		       count(DISTINCT r.id) FILTER (WHERE r.created_at >= ?2) AS recent, date(max(r.created_at)),
 		       (SELECT group_concat(name, char(10)) FROM (
 		          SELECT DISTINCT substr(t2.subtest, length(t2.test) + 2) AS name
-		          FROM failed_tests t2 JOIN jobs j2 ON j2.id = t2.job_id JOIN runs r2 ON r2.id = j2.run_id
+		          FROM separate_failures t2 JOIN jobs j2 ON j2.id = t2.job_id JOIN runs r2 ON r2.id = j2.run_id
 		          WHERE t2.test = t.test AND t2.subtest <> t2.test
 		            AND r2.source IN ('merge_queue', 'merged_pr') AND r2.created_at >= ?1
 		          ORDER BY name))
-		FROM failed_tests t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
+		FROM separate_failures t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
 		WHERE r.source IN ('merge_queue', 'merged_pr') AND r.created_at >= ?1
-		GROUP BY t.test ORDER BY runs DESC, t.test`, since)
+		GROUP BY t.test ORDER BY recent DESC, runs DESC, t.test`, since, recent)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +336,7 @@ func queryTests(ctx context.Context, db *sql.DB, since string, groups []Group) (
 		return c, err
 	}, `
 		SELECT t.test, coalesce(r.base, 'unknown'), r.source, count(DISTINCT r.id)
-		FROM failed_tests t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
+		FROM separate_failures t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
 		WHERE r.source IN ('merge_queue', 'merged_pr') AND r.created_at >= ?
 		GROUP BY 1, 2, 3`, since)
 	if err != nil {

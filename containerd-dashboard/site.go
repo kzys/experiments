@@ -25,7 +25,27 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"weekend": func(t time.Time) string { return t.AddDate(0, 0, 7).Format(time.DateOnly) },
 	"minute":  func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
 	"drill":   drillURL,
+	"testTable": func(tests []TestRow, groups []Group, since string) testTable {
+		return testTable{tests, groups, since}
+	},
+	"groupTable": func(tests []GroupTest, group Group, since string) groupTable {
+		return groupTable{tests, group, since}
+	},
 }).ParseFS(web, "web/index.html"))
+
+// A testTable is what the template for a table of TestRows needs.
+type testTable struct {
+	Tests  []TestRow
+	Groups []Group // that the tests are counted by
+	Since  string  // a date
+}
+
+// A groupTable is what the template for a table of GroupTests needs.
+type groupTable struct {
+	Tests []GroupTest
+	Group Group
+	Since string // a date
+}
 
 // drillURL links to the list of failures that match filters, given as
 // alternating names and values.
@@ -83,7 +103,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}); err != nil {
 		return err
 	}
-	for _, name := range []string{"failures.html", "failures.js", "style.css"} {
+	for _, name := range []string{"failures.html", "failures.js", "sort.js", "style.css"} {
 		b, err := web.ReadFile("web/" + name)
 		if err != nil {
 			return err
