@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slowness of containerd CI</title>
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="../sort.js"></script>
+</head>
+<body>
+<h1>Slowness of containerd CI</h1>
+<nav class="note"><a href="../">Summary</a> · <a href="../flakiness/">Flakiness</a> · <a href="../blocking/">What blocks CI</a> · <a href="../failures/">Search failures</a></nav>
+<p class="note">Updated {{minute .GeneratedAt}}.</p>
+<p>The jobs and tests that take the longest.</p>
+{{if not (or .SlowJobs .SlowTests)}}<p>Nothing slow was collected yet.</p>{{end}}
+
+{{with .SlowJobs}}
+<h2>Slowest jobs</h2>
+<p class="note">Jobs with a median of 10 minutes or more since {{day $.Since}}, when they passed. This covers all commits of pull requests, merged or not. {{template "trendnote" $}} Change is from the 30 days before. Finishes last is how often the job was the last to finish, among the pull request runs that had it and passed on the first attempt. It is blank for fewer than 5 such runs. Step times may cover fewer days.</p>
+<div class="scroll"><table>
+<tr><th>Job<th>Workflow{{template "trendhead" $}}<th class="n">Median<th class="n">Change<th class="n">Finishes<br>last</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{with .Steps}}<details><summary>{{len .}} slow step{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Name}}: {{minutes .Median}}{{end}}</ul></details>{{end}}<td>{{.Workflow}}{{template "trend" .Trend}}<td class="n">{{minutes .Times.Median}}<td class="n">{{with .Change}}{{change .}}{{end}}<td class="n">{{with .Last}}{{.}}%{{end}}</tr>
+{{end}}</table></div>
+{{end}}
+
+{{with .SlowTests}}
+<h2>Slowest tests</h2>
+<p class="note">Median time that a test took in a job since {{day $.Since}}, in one run a day of a pull request merged to main. The chart is for the slowest platform, and its gray bars are for different jobs. Jobs with fewer than 5 timed runs are left out.{{if $.TestTimesSince.After $.DaysSince}} Times of tests only go back to {{day $.TestTimesSince}}, so the chart is empty before that.{{end}} If a job runs a test twice, as Linux Integration does with some, it is the total. Change is that of the slowest platform, from the 30 days before. Only tests that take 10 seconds or more somewhere are listed. A blank means that the test doesn't run there or usually takes less than a second. Jobs is how many it took at least a second in, in the latest run. CI doesn't publish times for critest, Kubernetes Node E2E and some unit tests.</p>
+<div class="scroll"><table>
+<tr><th>Test{{template "trendhead" $}}<th class="n">Linux<th class="n">VM<th class="n">Windows<th class="n">Change<th class="n">Jobs</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{template "trend" .Trend}}{{range .Platforms}}<td class="n">{{if .Count}}{{seconds .Median}}{{end}}{{end}}<td class="n">{{with .Change}}{{changeSeconds .}}{{end}}<td class="n">{{.Jobs}}</tr>
+{{end}}</table></div>
+{{end}}
+</body>
+</html>
+{{define "trendnote"}}The blue marks are the median of each day, and the gray bars go from the fastest 10% to the slowest 10%. The thin line is what is typical for the row, and the top and bottom are 40% more and less than that in every row.{{end}}
+{{define "trend"}}{{$t := .}}<td class="days" data-sort="{{printf "%.0f" .Typical.Seconds}}"><svg width="{{.Width}}" height="{{trendHeight}}" role="img" aria-label="{{.Summary}}"><path d="M0 {{half trendHeight}}H{{.Width}}"/>{{range $i, $d := .Days}}{{if .Count}}{{$top := $t.Y .P90}}<g><title>{{day .Date}}: {{duration .Median}}{{if gt .Count 1}}, {{duration .P10}} to {{duration .P90}}, {{.Count}} times{{end}}</title><rect class="spread" x="{{column $i}}" y="{{printf "%.1f" $top}}" width="{{boxWidth}}" height="{{printf "%.1f" (minus ($t.Y .P10) $top)}}"/><rect class="median" x="{{column $i}}" y="{{printf "%.1f" ($t.MarkY .Median)}}" width="{{boxWidth}}" height="{{markHeight}}"/></g>{{end}}{{end}}</svg>{{end}}

@@ -72,7 +72,8 @@ th.plot button { width: 100%; }
 .bar { fill: var(--passed); opacity: .5; }
 .bar.often { fill: var(--series); opacity: .3; }
 line.median { stroke: var(--text); stroke-width: 2; }
-circle.dot { fill: light-dark(#8d8d89, #8b8b88); opacity: .7; cursor: pointer; }
+circle.dot { fill: light-dark(#8d8d89, #8b8b88); opacity: .7; }
+#app .dot { cursor: pointer; }
 circle.dot:hover { stroke: var(--text); opacity: 1; }
 circle.ran, rect.ran { fill: var(--series); }
 circle.waited, rect.waited { fill: var(--waited); }

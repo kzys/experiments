@@ -1,5 +1,5 @@
-import sqlite3InitModule from "./sqlite/index.mjs";
-import { makeSortable } from "./sort.js";
+import sqlite3InitModule from "../sqlite/index.mjs";
+import { makeSortable } from "../sort.js";
 
 const maxRows = 500;
 const sources = { merge_queue: "Merge queue", merged_pr: "Merged PR", scheduled: "Scheduled", other_pr: "Other PR commit" };
@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 async function openDB() {
   const [sqlite3, bytes] = await Promise.all([
     sqlite3InitModule(),
-    fetch("ci.db.gz").then((resp) => {
+    fetch("../ci.db.gz").then((resp) => {
       if (!resp.ok) throw new Error(`ci.db.gz: ${resp.status}`);
       return new Response(resp.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
     }),

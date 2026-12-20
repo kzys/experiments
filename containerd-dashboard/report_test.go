@@ -146,10 +146,13 @@ func TestReport(t *testing.T) {
 	require.NoError(t, renderSite(t.Context(), dir, runs, merged, nil, now))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(index), "&lt;b&gt;spec with spaces")
-	assert.Contains(t, string(index), `href="failures.html?from=2026-11-18&amp;source=expected&amp;test=TestA&amp;workflow=CI"`)
-	assert.Contains(t, string(index), "<title>Dec 14: 1 of 2 failed</title>")
-	assert.NotContains(t, string(index), "TestBroken")
+	assert.Contains(t, string(index), `href="failures/?base=main&amp;from=2026-11-18&amp;source=merge_queue&amp;workflow=CI"`)
+	flakiness, err := os.ReadFile(filepath.Join(dir, "flakiness", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(flakiness), "&lt;b&gt;spec with spaces")
+	assert.Contains(t, string(flakiness), `href="../failures/?from=2026-11-18&amp;source=expected&amp;test=TestA&amp;workflow=CI"`)
+	assert.Contains(t, string(flakiness), "<title>Dec 14: 1 of 2 failed</title>")
+	assert.NotContains(t, string(flakiness), "TestBroken")
 	assert.FileExists(t, filepath.Join(dir, "ci.db.gz"))
 }
 
@@ -188,9 +191,17 @@ func TestDaysSummary(t *testing.T) {
 func TestRenderEmpty(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, renderSite(t.Context(), dir, nil, nil, nil, time.Now()))
-	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	require.NoError(t, err)
-	assert.Contains(t, string(index), "No runs collected yet.")
+	for name, want := range map[string][]string{
+		"index.html":           {"No runs collected yet.", `href="flakiness/"`, `href="slowness/"`, `href="blocking/"`},
+		"flakiness/index.html": {"No runs collected yet."},
+		"slowness/index.html":  {"Nothing slow was collected yet."},
+	} {
+		page, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		for _, w := range want {
+			assert.Contains(t, string(page), w, name)
+		}
+	}
 	blocking, err := os.ReadFile(filepath.Join(dir, "blocking", "data.json"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(blocking), "null")

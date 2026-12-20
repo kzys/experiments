@@ -2,7 +2,7 @@
   "projects": [
     {
       "name": "containerd-dashboard",
-      "description": "containerd's CI failures on merged code, rebuilt daily.",
+      "description": "How often containerd's CI fails and how long it takes.",
       "page": "containerd-dashboard/"
     },
     {

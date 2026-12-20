@@ -9,7 +9,8 @@
 </head>
 <body>
 <h1>What blocks containerd CI</h1>
-<p class="note"><a href="../">Summary</a> · <a href="data.json">Download the data</a></p>
+<nav class="note"><a href="../">Summary</a> · <a href="../flakiness/">Flakiness</a> · <a href="../slowness/">Slowness</a> · <a href="../failures/">Search failures</a></nav>
+<p class="note"><a href="data.json">Download the data</a></p>
 <p id="status" role="status">Loading…</p>
 <noscript><p>This page needs JavaScript.</p></noscript>
 
@@ -25,7 +26,7 @@
 <p id="marked" role="status"></p>
 
 <h2>Jobs</h2>
-<p class="note">Runs since <span id="since"></span> that passed on the first attempt. Bars start when a job can, at once or after the early checks (dashed line), and end at the median. Each dot is a run, placed as if its early checks had taken as long as usual. Minutes include waiting for a machine. If a job has variants, the last one to finish counts. Blocked is how many of the runs with the job it blocked.</p>
+<p class="note">Runs since <span id="since"></span> that passed on the first attempt. Bars start when a job can, at once or after the early checks (dashed line), and end at the median. Each dot is a run, placed as if its early checks had taken as long as usual. Minutes count from when the job could start, so they include waiting for a machine. If a job has variants, the last one to finish counts. Blocked is how many of the runs with the job it blocked.</p>
 <p class="key"><span><i class="dot ran"></i>Blocked the run</span><span><i class="dot waited"></i>Blocked it, mostly by waiting for a machine</span><span><i class="dot"></i>Didn't block</span><span><i class="mark"></i>Marked run</span></p>
 <div class="scroll" id="jobs"></div>
 
@@ -44,6 +45,5 @@
 <p class="note">How long jobs on macOS waited for a machine each day, in runs of pull requests and the merge queue that finished, even if they failed, but not if they were run again. Runs are often cancelled when a pull request is updated, so some long waits are missing. The solid bar is how long the slowest 10% waited at least, and the light one is the longest wait.</p>
 <div id="macos"></div>
 </div>
-<div id="tip" hidden></div>
 </body>
 </html>
