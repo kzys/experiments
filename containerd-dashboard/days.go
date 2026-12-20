@@ -41,8 +41,8 @@ func (d Days) LastFailure() int {
 // Sizes in pixels.
 const (
 	boxHeight = 16
-	boxWidth  = 6
-	boxStep   = 8 // from one box to the next
+	boxWidth  = 3
+	boxStep   = 4 // from one box to the next
 	// minBoxPart is the height of the smallest part, so that one failure among
 	// many is visible, and so is one success.
 	minBoxPart = 3
@@ -114,11 +114,10 @@ func queryDays[K comparable](ctx context.Context, db *sql.DB, since, end time.Ti
 	return all, nil
 }
 
-// addDays sets the Days of the groups, tests and jobs of the report, which
-// ends at end.
+// addDays sets all Days of the report, which ends at end.
 func addDays(ctx context.Context, db *sql.DB, rep *Report, end time.Time) error {
 	type groupKey struct{ base, source, workflow string }
-	groups, err := queryDays(ctx, db, rep.Since, end, func(k *groupKey) []any {
+	groups, err := queryDays(ctx, db, rep.DaysSince, end, func(k *groupKey) []any {
 		return []any{&k.base, &k.source, &k.workflow}
 	}, `
 		SELECT coalesce(base, 'unknown'), source, workflow, date(created_at), count(*) FILTER (WHERE failed), count(*)
@@ -132,7 +131,7 @@ func addDays(ctx context.Context, db *sql.DB, rep *Report, end time.Time) error 
 	}
 
 	type jobKey struct{ workflow, name string }
-	jobs, err := queryDays(ctx, db, rep.Since, end, func(k *jobKey) []any {
+	jobs, err := queryDays(ctx, db, rep.DaysSince, end, func(k *jobKey) []any {
 		return []any{&k.workflow, &k.name}
 	}, `
 		SELECT r.workflow, j.name, date(r.created_at), sum(j.failed), count(*)
@@ -150,7 +149,7 @@ func addDays(ctx context.Context, db *sql.DB, rep *Report, end time.Time) error 
 	// that it is known to run in on that branch, as it failed or was timed there
 	// once. Many runs have no such job: the merge queue skips the integration
 	// tests, and older branches lack newer tests.
-	tests, err := queryDays(ctx, db, rep.Since, end, func(k *string) []any { return []any{k} }, `
+	tests, err := queryDays(ctx, db, rep.DaysSince, end, func(k *string) []any { return []any{k} }, `
 		WITH known AS (
 		  SELECT t.test, j.name, coalesce(r.base, 'unknown') AS base
 		  FROM separate_failures t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
@@ -174,6 +173,54 @@ func addDays(ctx context.Context, db *sql.DB, rep *Report, end time.Time) error 
 	}
 	for i, t := range rep.Tests {
 		rep.Tests[i].Days = tests[t.Name]
+	}
+
+	// A run can fail before it starts some of its tests, and still name others. So
+	// a test only counts as run from its first failure on, in runs that passed or
+	// named any test.
+	type groupTestKey struct{ base, workflow, test string }
+	groupTests, err := queryDays(ctx, db, rep.DaysSince, end, func(k *groupTestKey) []any {
+		return []any{&k.base, &k.workflow, &k.test}
+	}, `
+		WITH failures AS (
+		  SELECT DISTINCT r.id, r.workflow, coalesce(r.base, 'unknown') AS base, t.test, date(r.created_at) AS date
+		  FROM failed_tests t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
+		  WHERE r.source = 'scheduled'),
+		tested AS (
+		  SELECT id, workflow, coalesce(base, 'unknown') AS base, date(created_at) AS date
+		  FROM expected_runs
+		  WHERE source = 'scheduled' AND created_at >= ? AND (NOT failed OR id IN (SELECT id FROM failures)))
+		SELECT base, workflow, known.test, tested.date,
+		       count(*) FILTER (WHERE (tested.id, known.test) IN (SELECT id, test FROM failures)), count(*)
+		FROM (SELECT workflow, base, test, min(date) AS since FROM failures GROUP BY 1, 2, 3) known
+		JOIN tested USING (workflow, base)
+		WHERE tested.date >= known.since
+		GROUP BY 1, 2, 3, 4`)
+	if err != nil {
+		return err
+	}
+	for _, g := range rep.Groups {
+		for i, t := range g.Tests {
+			g.Tests[i].Days = groupTests[groupTestKey{g.Base, g.Workflow, t.Name}]
+		}
+	}
+
+	steps, err := queryDays(ctx, db, rep.DaysSince, end, func(k *string) []any { return []any{k} }, `
+		WITH executions AS (
+		  SELECT r.workflow, j.name, date(r.created_at) AS date, r.created_at,
+		         CASE WHEN j.failed AND NOT EXISTS (SELECT 1 FROM failed_tests t WHERE t.job_id = j.id)
+		           THEN coalesce(j.step, 'unknown') END AS failed_step
+		  FROM jobs j JOIN expected_runs r ON r.id = j.run_id)
+		SELECT known.step, date, count(*) FILTER (WHERE failed_step = known.step), count(*)
+		FROM (SELECT DISTINCT workflow, name, failed_step AS step FROM executions WHERE failed_step IS NOT NULL) known
+		JOIN executions USING (workflow, name)
+		WHERE created_at >= ?
+		GROUP BY 1, 2`)
+	if err != nil {
+		return err
+	}
+	for i, s := range rep.Steps {
+		rep.Steps[i].Days = steps[s.Name]
 	}
 	return nil
 }

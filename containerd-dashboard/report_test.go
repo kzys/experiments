@@ -45,6 +45,8 @@ func TestReport(t *testing.T) {
 	setup.Jobs[0].Failure = &Failure{Step: "Run org/action@0123456789abcdef0123456789abcdef01234567"}
 	empty := run(Schedule, "Nightly", "main", 1)
 	empty.Jobs = nil
+	noTests := run(Schedule, "Hyper-V", "main", 0, "x")
+	noTests.Jobs[0].Failure = &Failure{Step: "Build"}
 	runs := []Run{
 		run(MergeQueue, "CI", "main", 1, "TestA/x", "<b>spec with spaces"),
 		run(MergeQueue, "CI", "main", 3),
@@ -61,6 +63,8 @@ func TestReport(t *testing.T) {
 		run(Schedule, "Windows periodic", "main", 40, "TestWin"),
 		run(Schedule, "Hyper-V", "main", 2, "TestHyperV"),
 		run(Schedule, "Hyper-V", "main", 1),
+		noTests,
+		run(Schedule, "Hyper-V", "main", 3),
 		empty,
 	}
 	merged := map[string]MergedPull{"merged": {Number: 7, Base: "release/2.4"}, "merged to main": {Number: 8, Base: "main"}, "merged to older": {Number: 9, Base: "release/2.0"}}
@@ -81,10 +85,24 @@ func TestReport(t *testing.T) {
 	assert.Equal(t, Day{Date: ago, Failed: 1, Ran: 2}, last(rep.Tests[0].Days), "the run in the merge queue has the job, and the one on release/2.0 lacks the test")
 	assert.Equal(t, Day{Date: ago, Failed: 1, Ran: 3}, last(rep.Jobs[0].Days))
 	assert.Zero(t, rep.Tests[0].Days[len(rep.Tests[0].Days)-1-4].Ran, "without the job in which many tests failed")
+	hyperV := rep.Groups[4].Tests[0].Days
+	assert.Zero(t, hyperV[len(hyperV)-4].Ran, "a run that passed before the first failure")
+	assert.Equal(t, 1, hyperV[len(hyperV)-2].Ran, "a run that passed")
+	assert.Zero(t, hyperV[len(hyperV)-1].Ran, "a run that failed without naming a test")
+	steps := rep.Steps[1].Days
+	assert.Equal(t, Day{Date: ago.AddDate(0, 0, 2), Failed: 1, Ran: 2}, steps[len(steps)-2])
+	for i, r := range rep.Steps {
+		assertDays(t, r.Jobs, -1, r.Days)
+		rep.Steps[i].Days = nil
+	}
 	for i, g := range rep.Groups {
-		assert.Len(t, g.Days, reportDays)
+		assert.Len(t, g.Days, 41, "since the first run")
 		assertDays(t, g.Failed, g.Runs, g.Days)
 		rep.Groups[i].Days = nil
+		for k, test := range g.Tests {
+			assertDays(t, test.Runs, -1, test.Days)
+			g.Tests[k].Days = nil
+		}
 	}
 	for i, r := range rep.Tests {
 		assertDays(t, r.Runs, -1, r.Days)
@@ -100,32 +118,30 @@ func TestReport(t *testing.T) {
 		{Base: "main", Source: "merged_pr", Workflow: "CI", Runs: 2, Failed: 2, Latest: "2026-12-14", FailedInARow: 2},
 		{Base: "release/2.4", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1, Latest: "2026-12-15", FailedInARow: 1},
 		{Base: "release/2.0", Source: "merged_pr", Workflow: "CI", Runs: 1, Latest: "2026-12-14"},
-		{Base: "main", Source: "scheduled", Workflow: "Hyper-V", Runs: 2, Failed: 1, Latest: "2026-12-16",
-			Tests: []GroupTest{{Name: "TestHyperV", Runs: 1, LastSeen: "2026-12-15"}}},
+		{Base: "main", Source: "scheduled", Workflow: "Hyper-V", Runs: 4, Failed: 2, Latest: "2026-12-17", FailedInARow: 1,
+			Tests: []GroupTest{{Name: "TestHyperV", Runs: 1}}},
 		{Base: "main", Source: "scheduled", Workflow: "Windows periodic", Runs: 2, Failed: 2, Latest: "2026-12-15", FailedInARow: 3,
 			Tests: []GroupTest{
-				{Name: "TestWin", Runs: 2, LastSeen: "2026-12-15", InLatest: true},
-				{Name: "TestWinFixed", Runs: 1, LastSeen: "2026-12-14"},
+				{Name: "TestWin", Runs: 2, InLatest: true},
+				{Name: "TestWinFixed", Runs: 1},
 			}},
 	}, rep.Groups)
 	assert.Equal(t, []TestRow{
-		{Name: "TestA", Subtests: []string{"x", "y"}, Runs: 3, Recent: 3, LastSeen: "2026-12-16"},
-		{Name: "<b>spec with spaces", Runs: 1, Recent: 1, LastSeen: "2026-12-16"},
-		{Name: "TestOlder", Runs: 1, LastSeen: "2026-12-07"},
+		{Name: "TestA", Subtests: []string{"x", "y"}, Runs: 3, Recent: 3},
+		{Name: "<b>spec with spaces", Runs: 1, Recent: 1},
+		{Name: "TestOlder", Runs: 1},
 	}, rep.Tests)
 	assert.Equal(t, rep.Tests[:2], rep.RecentTests())
 	assert.Equal(t, rep.Tests[2:], rep.OlderTests())
 	assert.Equal(t, []MassFailure{
 		{RunID: mass.ID, JobID: mass.Jobs[0].ID, Job: "Integration", Base: "main", Tests: 10, Date: "2026-12-13"},
 	}, rep.MassFailures)
-	assert.Equal(t, []StepRow{{Name: "Run org/action", Jobs: 1, LastSeen: "2026-12-16"}}, rep.Steps)
+	assert.Equal(t, []StepRow{{Name: "Build", Jobs: 1}, {Name: "Run org/action", Jobs: 1}}, rep.Steps)
 	assert.Equal(t, []JobRow{
 		{Workflow: "CI", Name: "Integration", Executions: 9, Failed: 6, Minutes: 10},
+		{Workflow: "Hyper-V", Name: "Integration", Executions: 4, Failed: 2, Minutes: 10},
 		{Workflow: "Windows periodic", Name: "Integration", Executions: 2, Failed: 2, Minutes: 10},
-		{Workflow: "Hyper-V", Name: "Integration", Executions: 2, Failed: 1, Minutes: 10},
 	}, rep.Jobs)
-
-	assert.Len(t, rep.WaitWeeks, 5, "the week that started before the data is left out")
 
 	require.NoError(t, renderSite(t.Context(), dir, runs, merged, nil, now))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
@@ -137,11 +153,12 @@ func TestReport(t *testing.T) {
 	assert.FileExists(t, filepath.Join(dir, "ci.db.gz"))
 }
 
-// assertDays checks the totals of days. A negative ran isn't checked.
+// assertDays checks the totals of the last reportDays days. A negative ran isn't
+// checked.
 func assertDays(t *testing.T, failed, ran int, days Days) {
 	t.Helper()
 	var f, r int
-	for _, d := range days {
+	for _, d := range days[len(days)-reportDays:] {
 		f += d.Failed
 		r += d.Ran
 	}

@@ -13,12 +13,12 @@
 <p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>. There is also <a href="#times">how long CI takes</a>.</p>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
 <h2>Branches</h2>
-<p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
+<p class="note">Numbers are for runs since {{day .Since}}, and the boxes go back to {{day .DaysSince}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
 <p class="key"><span><i class="failed"></i>All failed that day</span><span><i class="mixed"></i>Some failed</span><span><i class="passed"></i>All passed</span><span>Blank: nothing ran</span></p>
 <p class="note">Recent days change as more PRs are merged. Sort by the dates to see the latest failures first.</p>
 <div class="scroll"><table>
-<tr><th>Branch<th>Tested by{{template "dayshead" .}}<th class="n">Runs<th class="n">Failed<th class="n">Share<th class="n">Latest</tr>
-{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%<td class="n" data-sort="{{.FailedInARow}} {{.Latest}}">{{if .FailedInARow}}failed{{else}}passed{{end}} {{.Latest}}{{if gt .FailedInARow 1}}, {{.FailedInARow}} in a row{{end}}</tr>
+<tr><th>Branch<th>Tested by{{template "dayshead" .}}<th class="n">Runs<th class="n">Failed<th class="n">Share</tr>
+{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
 {{end}}</table></div>
 <p class="note">Merge queue: an approved change on top of main, right before it is merged. Since November 18, 2026, it only runs builds and unit tests. Merged PRs: the commit of a pull request that was merged later, with all tests. Release branches have no merge queue.</p>
 
@@ -42,19 +42,19 @@
 
 {{range $group := .ScheduledGroups}}
 <h2>{{.Title}} on {{.Base}}</h2>
-<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. The latest, on {{.Latest}}, {{if .FailedInARow}}failed{{else}}passed{{end}}.</p>
+<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. The latest, on {{.Latest}}, {{if .FailedInARow}}failed{{else}}passed{{end}}.{{if .Tests}} The log doesn't say which tests passed, so the boxes of a test start at its first failure, and runs that failed without naming any test are blank.{{end}}</p>
 {{with .CurrentTests}}<h3>Failed in the latest run</h3>
-{{template "scheduled" groupTable . $group $since}}{{else}}{{if .FailedInARow}}<p>The log of the latest run names no failed test. <a href="{{drill "base" .Base "source" "scheduled" "workflow" .Workflow "from" $since}}">See the step that failed</a>.</p>{{end}}{{end}}
+{{template "scheduled" groupTable . $group $}}{{else}}{{if .FailedInARow}}<p>The log of the latest run names no failed test. <a href="{{drill "base" .Base "source" "scheduled" "workflow" .Workflow "from" $since}}">See the step that failed</a>.</p>{{end}}{{end}}
 {{with .EarlierTests}}<details><summary>{{len .}} failed only in earlier runs</summary>
-{{template "scheduled" groupTable . $group $since}}
+{{template "scheduled" groupTable . $group $}}
 </details>{{end}}
 {{end}}
 
 <h2>Failures without a test name</h2>
-<p class="note">Failed jobs whose log names no failed test, by the step that failed. Most are setup problems or timeouts.</p>
+<p class="note">Failed jobs whose log names no failed test, by the step that failed. Most are setup problems or timeouts. The boxes count executions of the jobs that have failed in that step.</p>
 <div class="scroll"><table>
-<tr><th>Step<th class="n">Failed jobs<th class="n">Last seen</tr>
-{{range .Steps}}<tr><td class="name"><a href="{{drill "source" "expected" "step" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Jobs}}<td class="n">{{.LastSeen}}</tr>
+<tr><th>Step{{template "dayshead" .}}<th class="n">Failed jobs</tr>
+{{range .Steps}}<tr><td class="name"><a href="{{drill "source" "expected" "step" .Name "from" $since}}">{{.Name}}</a>{{template "days" .Days}}<td class="n">{{.Jobs}}</tr>
 {{else}}<tr><td colspan="3">None.</tr>
 {{end}}</table></div>
 
@@ -65,53 +65,46 @@
 {{range .Jobs}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}{{template "days" .Days}}<td class="n">{{.Executions}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Executions}}%<td class="n">{{.Minutes}} min</tr>
 {{end}}</table></div>
 
-{{with .WaitWeeks}}{{$max := $.WaitMax}}
-<h2 id="times">How long CI takes, by week</h2>
-<p class="note">Median time from the start of a CI run until its last job finished, for the seven days from each date. Only runs that passed on the first attempt count. Unlike the sections above, this and the slowest jobs cover all commits of pull requests, merged or not.</p>
-<div class="legend">{{range $.WaitLines}}<span><i class="{{.Class}}"></i>{{.Name}}</span>{{end}}</div>
-<div class="chart">
-<div class="grid" style="top: 0"><span class="axis">{{$max}} min</span></div>
-<div class="grid" style="top: 50%"><span class="axis">{{half $max}} min</span></div>
-<div class="grid" style="top: 100%"><span class="axis">0 min</span></div>
-<svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{{range $.WaitLines}}<polyline class="{{.Class}}" points="{{.SVG}}"/>{{end}}</svg>
-{{range $line := $.WaitLines}}{{range .Points}}<i class="dot {{$line.Class}}" style="left: {{.X}}%; top: {{.Y}}%"></i>{{end}}{{end}}
-<div class="cols">
-{{range .}}<div class="col" tabindex="0"><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}{{with .PullRequests}}{{if .Count}}<br>Pull requests: {{minutes .Median}}, {{.Count}} runs{{end}}{{end}}{{with .MergeQueue}}{{if .Count}}<br>Merge queue: {{minutes .Median}}, {{.Count}} runs{{end}}{{end}}</span></div>
-{{end}}</div>
-</div>
-<details><summary>Show as a table</summary>
-<div class="scroll"><table><tr><th>Week from<th class="n">Pull requests<br>Runs<th class="n">Pull requests<br>Median<th class="n">Pull requests<br>90th percentile<th class="n">Merge queue<br>Runs<th class="n">Merge queue<br>Median<th class="n">Merge queue<br>90th percentile</tr>
-{{range .}}<tr><td data-sort="{{isoday .Start}}">{{day .Start}}{{range .Both}}<td class="n">{{.Count}}<td class="n">{{if .Count}}{{minutes .Median}}{{end}}<td class="n">{{if .Count}}{{minutes .P90}}{{end}}{{end}}</tr>
-{{end}}</table></div></details>
+{{with .Waits}}
+<h2 id="times">How long CI takes</h2>
+<p class="note">Time from the start of a CI run until its last job finished. Each bar is the median of a day, from 0 to {{$.WaitMax}} minutes, and the numbers are for runs since {{day $.Since}}. Change is from the 30 days before. Only runs that passed on the first attempt count. Unlike the sections above, this and the slowest jobs cover all commits of pull requests, merged or not.</p>
+{{range .}}{{if not .ChangedOn.IsZero}}<p><b>Why the merge queue got faster:</b> on November 18, 2026 (the 19th in UTC, as in the chart), containerd <a href="https://github.com/containerd/containerd/commit/e6d1a2ffd">stopped running integration tests</a> there (dashed line). Pull requests still run them.</p>
+{{end}}{{end}}<div class="scroll"><table>
+<tr><th>Tested by{{template "trendhead" $}}<th class="n">Median<th class="n">90th<br>percentile<th class="n">Change</tr>
+{{range $w := .}}<tr><td>{{.Name}}<td class="days" data-sort="{{printf "%.0f" .Trend.Typical.Seconds}}"><svg width="{{.Trend.Width}}" height="{{waitHeight}}" role="img" aria-label="{{.Trend.Summary}}">{{range $i, $d := .Trend.Days}}{{if .Count}}{{$h := $.WaitBar .Median}}<g><title>{{day .Date}}: {{minutes .Median}}, {{.Count}} run{{if gt .Count 1}}s{{end}}</title><rect class="median" x="{{column $i}}" y="{{printf "%.1f" (minus waitHeight $h)}}" width="{{boxWidth}}" height="{{printf "%.1f" $h}}"/></g>{{end}}{{end}}{{if not .ChangedOn.IsZero}}<path class="changed" d="M{{.ChangedAt}} 0V{{waitHeight}}"><title>No more integration tests</title></path>{{end}}</svg><td class="n">{{if .Times.Count}}{{minutes .Times.Median}}{{end}}<td class="n">{{if .Times.Count}}{{minutes .Times.P90}}{{end}}<td class="n">{{with .Change}}{{change .}}{{end}}</tr>
+{{end}}</table></div>
 {{end}}
 
 {{with .SlowJobs}}
 <h2>Slowest jobs</h2>
-<p class="note">Jobs with a median of 10 minutes or more since {{day $.Since}}, when they passed. Change is from the 30 days before. Finishes last is how often the job was the last to finish, among the pull request runs that had it and passed on the first attempt. It is blank for fewer than 5 such runs. Step times may cover fewer days.</p>
+<p class="note">Jobs with a median of 10 minutes or more since {{day $.Since}}, when they passed. {{template "trendnote" $}} Change is from the 30 days before. Finishes last is how often the job was the last to finish, among the pull request runs that had it and passed on the first attempt. It is blank for fewer than 5 such runs. Step times may cover fewer days.</p>
 <div class="scroll"><table>
-<tr><th>Job<th>Workflow<th class="n">Passed<th class="n">Median<th class="n">90th<br>percentile<th class="n">Change<th class="n">Finishes<br>last</tr>
-{{range .}}<tr><td class="name">{{.Name}}{{with .Steps}}<details><summary>{{len .}} slow step{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Name}}: {{minutes .Median}}{{end}}</ul></details>{{end}}<td>{{.Workflow}}<td class="n">{{.Times.Count}}<td class="n">{{minutes .Times.Median}}<td class="n">{{minutes .Times.P90}}<td class="n">{{with .Change}}{{change .}}{{end}}<td class="n">{{with .Last}}{{.}}%{{end}}</tr>
+<tr><th>Job<th>Workflow{{template "trendhead" $}}<th class="n">Median<th class="n">Change<th class="n">Finishes<br>last</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{with .Steps}}<details><summary>{{len .}} slow step{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Name}}: {{minutes .Median}}{{end}}</ul></details>{{end}}<td>{{.Workflow}}{{template "trend" .Trend}}<td class="n">{{minutes .Times.Median}}<td class="n">{{with .Change}}{{change .}}{{end}}<td class="n">{{with .Last}}{{.}}%{{end}}</tr>
 {{end}}</table></div>
 {{end}}
 
 {{with .SlowTests}}
 <h2>Slowest tests</h2>
-<p class="note">Median time that a test took in a job since {{day $.Since}}, in one run a day of a pull request merged to main. If a job runs a test twice, as Linux Integration does with some, it is the total. Change is that of the slowest platform, from the 30 days before. Only tests that take 10 seconds or more somewhere are listed. A blank means that the test doesn't run there or usually takes less than a second. Jobs is how many it took at least a second in, in the latest run. CI doesn't publish times for critest, Kubernetes Node E2E and some unit tests.</p>
+<p class="note">Median time that a test took in a job since {{day $.Since}}, in one run a day of a pull request merged to main. The chart is for the slowest platform, and its gray bars are for different jobs. Jobs with fewer than 5 timed runs are left out.{{if $.TestTimesSince.After $.DaysSince}} Times of tests only go back to {{day $.TestTimesSince}}, so the chart is empty before that.{{end}} If a job runs a test twice, as Linux Integration does with some, it is the total. Change is that of the slowest platform, from the 30 days before. Only tests that take 10 seconds or more somewhere are listed. A blank means that the test doesn't run there or usually takes less than a second. Jobs is how many it took at least a second in, in the latest run. CI doesn't publish times for critest, Kubernetes Node E2E and some unit tests.</p>
 <div class="scroll"><table>
-<tr><th>Test<th class="n">Linux<th class="n">VM<th class="n">Windows<th class="n">Change<th class="n">Jobs</tr>
-{{range .}}<tr><td class="name">{{.Name}}{{range .Platforms}}<td class="n">{{if .Count}}{{seconds .Median}}{{end}}{{end}}<td class="n">{{with .Change}}{{changeSeconds .}}{{end}}<td class="n">{{.Jobs}}</tr>
+<tr><th>Test{{template "trendhead" $}}<th class="n">Linux<th class="n">VM<th class="n">Windows<th class="n">Change<th class="n">Jobs</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{template "trend" .Trend}}{{range .Platforms}}<td class="n">{{if .Count}}{{seconds .Median}}{{end}}{{end}}<td class="n">{{with .Change}}{{changeSeconds .}}{{end}}<td class="n">{{.Jobs}}</tr>
 {{end}}</table></div>
 {{end}}
 {{end}}
 </body>
 </html>
 {{define "tests"}}{{$since := isoday .Report.Since}}<div class="scroll"><table>
-<tr><th>Test{{template "dayshead" .Report}}<th class="n">Failed<br>runs<th class="n">Last seen</tr>
-{{range .Tests}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{.LastSeen}}</tr>
+<tr><th>Test{{template "dayshead" .Report}}<th class="n">Failed<br>runs</tr>
+{{range .Tests}}<tr><td class="name"><a href="{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}{{template "days" .Days}}<td class="n">{{.Runs}}</tr>
 {{end}}</table></div>{{end}}
-{{define "dayshead"}}<th class="n days"><span><span class="hidden">Failures by day, </span>{{day .Since}}</span> <span>{{day .GeneratedAt}}</span>{{end}}
+{{define "dayshead"}}<th class="n days"><span class="ends"><span><span class="hidden">Failures by day, </span>{{day .DaysSince}}</span> <span>{{day .GeneratedAt}}</span></span>{{end}}
 {{define "days"}}<td class="days" data-sort="{{.LastFailure}}"><svg width="{{.Width}}" height="{{boxHeight}}" role="img" aria-label="{{.Summary}}">{{range $i, $d := .}}{{if .Ran}}{{$h := .FailedHeight}}<g><title>{{day .Date}}: {{.Failed}} of {{.Ran}} failed</title><rect class="passed" x="{{column $i}}" width="{{boxWidth}}" height="{{boxHeight}}"/>{{if $h}}<rect class="failed" x="{{column $i}}" y="{{above $h}}" width="{{boxWidth}}" height="{{$h}}"/>{{end}}</g>{{end}}{{end}}</svg>{{end}}
-{{define "scheduled"}}{{$since := .Since}}{{$group := .Group}}<div class="scroll"><table>
-<tr><th>Test<th class="n">Failed runs<th class="n">Share<th class="n">Last seen</tr>
-{{range .Tests}}<tr><td class="name"><a href="{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a><td class="n">{{.Runs}}<td class="n">{{percent .Runs $group.Runs}}%<td class="n">{{.LastSeen}}</tr>
+{{define "scheduled"}}{{$since := isoday .Report.Since}}{{$group := .Group}}<div class="scroll"><table>
+<tr><th>Test{{template "dayshead" .Report}}<th class="n">Failed runs<th class="n">Share</tr>
+{{range .Tests}}<tr><td class="name"><a href="{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{percent .Runs $group.Runs}}%</tr>
 {{end}}</table></div>{{end}}
+{{define "trendnote"}}The blue marks are the median of each day, and the gray bars go from the fastest 10% to the slowest 10%. The thin line is what is typical for the row, and the top and bottom are 40% more and less than that in every row.{{end}}
+{{define "trendhead"}}<th class="n days"><span class="ends"><span><span class="hidden">Time by day, </span>{{day .DaysSince}}</span> <span>{{day .GeneratedAt}}</span></span>{{end}}
+{{define "trend"}}{{$t := .}}<td class="days" data-sort="{{printf "%.0f" .Typical.Seconds}}"><svg width="{{.Width}}" height="{{trendHeight}}" role="img" aria-label="{{.Summary}}"><path d="M0 {{half trendHeight}}H{{.Width}}"/>{{range $i, $d := .Days}}{{if .Count}}{{$top := $t.Y .P90}}<g><title>{{day .Date}}: {{duration .Median}}{{if gt .Count 1}}, {{duration .P10}} to {{duration .P90}}, {{.Count}} times{{end}}</title><rect class="spread" x="{{column $i}}" y="{{printf "%.1f" $top}}" width="{{boxWidth}}" height="{{printf "%.1f" (minus ($t.Y .P10) $top)}}"/><rect class="median" x="{{column $i}}" y="{{printf "%.1f" ($t.MarkY .Median)}}" width="{{boxWidth}}" height="{{markHeight}}"/></g>{{end}}{{end}}</svg>{{end}}
