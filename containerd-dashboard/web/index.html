@@ -10,7 +10,7 @@
 <body>
 <h1>containerd CI failures on merged code</h1>
 <p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
-<p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>. There is also <a href="#times">how long CI takes</a>.</p>
+<p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>. There is also <a href="#times">how long CI takes</a> and <a href="blocking/">what blocks it</a>.</p>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
 <h2>Branches</h2>
 <p class="note">Numbers are for runs since {{day .Since}}, and the boxes go back to {{day .DaysSince}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
@@ -67,7 +67,7 @@
 
 {{with .Waits}}
 <h2 id="times">How long CI takes</h2>
-<p class="note">Time from the start of a CI run until its last job finished. Each bar is the median of a day, from 0 to {{$.WaitMax}} minutes, and the numbers are for runs since {{day $.Since}}. Change is from the 30 days before. Only runs that passed on the first attempt count. Unlike the sections above, this and the slowest jobs cover all commits of pull requests, merged or not.</p>
+<p class="note">Time from the start of a CI run until its last job finished. Each bar is the median of a day, from 0 to {{$.WaitMax}} minutes, and the numbers are for runs since {{day $.Since}}. Change is from the 30 days before. Only runs that passed on the first attempt count. Unlike the sections above, this and the slowest jobs cover all commits of pull requests, merged or not. See also <a href="blocking/">which jobs block CI</a>.</p>
 {{range .}}{{if not .ChangedOn.IsZero}}<p><b>Why the merge queue got faster:</b> on November 18, 2026 (the 19th in UTC, as in the chart), containerd <a href="https://github.com/containerd/containerd/commit/e6d1a2ffd">stopped running integration tests</a> there (dashed line). Pull requests still run them.</p>
 {{end}}{{end}}<div class="scroll"><table>
 <tr><th>Tested by{{template "trendhead" $}}<th class="n">Median<th class="n">90th<br>percentile<th class="n">Change</tr>

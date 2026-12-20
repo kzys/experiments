@@ -5,6 +5,7 @@
   --muted: light-dark(#666666, #9c9c9c);
   --line: light-dark(#e4e4e4, #333333);
   --series: light-dark(#257de0, #338ced);
+  --waited: light-dark(#eb6834, #d95926);
   --failed: light-dark(#dc3c3d, #eb6263);
   --passed: light-dark(#c2c2c2, #555555);
 }
@@ -54,3 +55,42 @@ select { max-width: 20rem; }
 textarea { box-sizing: border-box; width: 100%; font-family: ui-monospace, monospace; font-size: .85rem; }
 .error { white-space: pre-wrap; }
 .tests { white-space: pre-line; overflow-wrap: anywhere; min-width: 16rem; }
+
+/* What blocks CI */
+form[hidden] { display: none; }
+fieldset { display: flex; gap: 1rem; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; color: var(--muted); }
+fieldset input { display: inline; }
+.plot { width: 60%; min-width: 24rem; }
+td.plot { padding-block: 0; vertical-align: middle; }
+.plot svg { display: block; width: 100%; height: 36px; overflow: visible; }
+th.plot button { width: 100%; }
+.axis { display: block; position: relative; height: 1.5em; }
+.axis span:not(.hidden) { position: absolute; transform: translateX(-50%); }
+.grid { stroke: var(--line); }
+.checks-end { stroke: var(--text); stroke-dasharray: 3 3; opacity: .6; }
+.bar { fill: var(--passed); opacity: .5; }
+.bar.often { fill: var(--series); opacity: .3; }
+line.median { stroke: var(--text); stroke-width: 2; }
+circle.dot { fill: light-dark(#8d8d89, #8b8b88); opacity: .7; cursor: pointer; }
+circle.dot:hover { stroke: var(--text); opacity: 1; }
+circle.ran, rect.ran { fill: var(--series); }
+circle.waited, rect.waited { fill: var(--waited); }
+rect.checks { fill: var(--passed); }
+rect.longest { fill: var(--waited); opacity: .35; }
+.mark path { fill: var(--surface); stroke: var(--text); stroke-width: 2; pointer-events: none; }
+.columns { position: relative; padding-left: 2rem; }
+.columns svg { display: block; width: 100%; height: 16rem; }
+.columns + .dates { max-width: none; padding-left: 2rem; }
+.scale span { position: absolute; left: 0; width: 1.5rem; transform: translateY(-50%); text-align: right; color: var(--muted); font-size: .85rem; }
+.hit { fill: transparent; }
+.hit[data-run] { cursor: pointer; }
+.hit:hover { fill: var(--text); fill-opacity: .08; }
+.hit.marked { stroke: var(--text); }
+.key i.dot { width: 8px; height: 8px; border-radius: 50%; vertical-align: baseline; background: light-dark(#8d8d89, #8b8b88); }
+.key i.box { width: 12px; height: 12px; vertical-align: baseline; }
+.key i.ran { background: var(--series); }
+.key i.waited { background: var(--waited); }
+.key i.checks { background: var(--passed); }
+.key i.mark { width: 7px; height: 7px; border: 2px solid var(--text); transform: rotate(45deg); vertical-align: baseline; }
+#tip { position: fixed; z-index: 1; max-width: 24rem; padding: .3rem .6rem; border-radius: 5px; background: var(--text); color: var(--surface); font-size: .85rem; white-space: pre-line; pointer-events: none; }

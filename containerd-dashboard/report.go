@@ -43,6 +43,7 @@ type Report struct {
 	// TestTimesSince is the first day since DaysSince with times of tests, or
 	// zero if there is none.
 	TestTimesSince time.Time
+	Blocking       Blocking // has its own page
 }
 
 // A Group is the runs of one workflow that tested a branch in the same way.
@@ -160,7 +161,9 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		return Report{}, err
 	}
 	if !first.Valid {
-		return rep, nil
+		var err error
+		rep.Blocking, err = queryBlocking(ctx, db, rep, end)
+		return rep, err
 	}
 	start, err := time.Parse(time.DateTime, first.String)
 	if err != nil {
@@ -179,6 +182,9 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		return Report{}, err
 	}
 	if rep.Waits, err = queryWaits(ctx, db, rep, end); err != nil {
+		return Report{}, err
+	}
+	if rep.Blocking, err = queryBlocking(ctx, db, rep, end); err != nil {
 		return Report{}, err
 	}
 	if rep.SlowTests, err = querySlowTests(ctx, db, rep.Since); err != nil {
