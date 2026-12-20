@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	reportDays = 30 // covered by everything but the weekly chart
+	reportDays = 30 // covered by everything but Days and Trend
+	boxDays    = 90 // covered by Days and Trend
 	recentDays = 7  // tests that failed in them are shown first
-	maxWeeks   = 13
 )
 
 // A Report is what the summary page shows. Unless noted, it is only about runs
@@ -23,6 +23,8 @@ type Report struct {
 	GeneratedAt time.Time
 	// Since is when the last reportDays days, or the data, started.
 	Since time.Time
+	// DaysSince is when the last boxDays days, or the data, started.
+	DaysSince time.Time
 	// Groups has the runs on changes first, then the scheduled ones.
 	Groups []Group
 	// Tests are the tests that failed in runs on changes, except in
@@ -35,9 +37,12 @@ type Report struct {
 	// The rest is about all commits, since a change doesn't have to be good
 	// to tell how long CI takes.
 
-	WaitWeeks []WaitWeek
+	Waits     []Wait
 	SlowJobs  []SlowJob
 	SlowTests []SlowTest
+	// TestTimesSince is the first day since DaysSince with times of tests, or
+	// zero if there is none.
+	TestTimesSince time.Time
 }
 
 // A Group is the runs of one workflow that tested a branch in the same way.
@@ -84,8 +89,8 @@ func (g Group) EarlierTests() []GroupTest {
 type GroupTest struct {
 	Name     string
 	Runs     int
-	LastSeen string
 	InLatest bool // whether it failed in the latest run of the group
+	Days     Days // counts runs since the first in which it failed, if they named any test or passed
 }
 
 // A TestRow counts the runs in which a test failed.
@@ -95,7 +100,6 @@ type TestRow struct {
 	Runs     int
 	Recent   int  // runs in the last recentDays days
 	Days     Days // counts runs, without those that don't have the test
-	LastSeen string
 }
 
 // A MassFailure is a job in which many tests failed, probably for one reason.
@@ -110,9 +114,9 @@ type MassFailure struct {
 
 // A StepRow counts the jobs that failed in a step without naming a test.
 type StepRow struct {
-	Name     string
-	Jobs     int
-	LastSeen string
+	Name string
+	Jobs int
+	Days Days // counts executions of the jobs that ever failed in the step
 }
 
 // A JobRow counts the executions of a job.
@@ -150,7 +154,7 @@ func (r Report) OlderTests() []TestRow {
 func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error) {
 	// Count whole days, as the filters of the failures page do.
 	end := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
-	rep := Report{GeneratedAt: now, Since: end.AddDate(0, 0, -reportDays)}
+	rep := Report{GeneratedAt: now, Since: end.AddDate(0, 0, -reportDays), DaysSince: end.AddDate(0, 0, -boxDays)}
 	var first sql.NullString
 	if err := db.QueryRowContext(ctx, "SELECT min(created_at) FROM runs").Scan(&first); err != nil {
 		return Report{}, err
@@ -166,22 +170,16 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 	if start.After(rep.Since) {
 		rep.Since = start
 	}
+	if start.After(rep.DaysSince) {
+		rep.DaysSince = start
+	}
 	since := sqlTime(rep.Since)
 
 	if rep.Groups, err = queryGroups(ctx, db, since); err != nil {
 		return Report{}, err
 	}
-	for i := maxWeeks; i > 0; i-- {
-		week := end.AddDate(0, 0, -7*i)
-		// Leave out weeks that the data doesn't fully cover.
-		if week.Before(start) {
-			continue
-		}
-		wait, err := queryWaitWeek(ctx, db, week)
-		if err != nil {
-			return Report{}, err
-		}
-		rep.WaitWeeks = append(rep.WaitWeeks, wait)
+	if rep.Waits, err = queryWaits(ctx, db, rep, end); err != nil {
+		return Report{}, err
 	}
 	if rep.SlowTests, err = querySlowTests(ctx, db, rep.Since); err != nil {
 		return Report{}, err
@@ -206,10 +204,10 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 	}
 
 	rep.Steps, err = query(ctx, db, func(scan scanFunc) (row StepRow, err error) {
-		err = scan(&row.Name, &row.Jobs, &row.LastSeen)
+		err = scan(&row.Name, &row.Jobs)
 		return row, err
 	}, `
-		SELECT coalesce(j.step, 'unknown') AS step, count(*) AS jobs, date(max(j.started_at))
+		SELECT coalesce(j.step, 'unknown') AS step, count(*) AS jobs
 		FROM jobs j JOIN expected_runs r ON r.id = j.run_id
 		WHERE j.failed AND r.created_at >= ?
 		  AND NOT EXISTS (SELECT 1 FROM failed_tests t WHERE t.job_id = j.id)
@@ -228,6 +226,9 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		WHERE r.created_at >= ?
 		GROUP BY r.workflow, j.name HAVING failures > 0 ORDER BY failures DESC, r.workflow, j.name`, since)
 	if err != nil {
+		return Report{}, err
+	}
+	if err := addTrends(ctx, db, &rep, end); err != nil {
 		return Report{}, err
 	}
 	if err := addDays(ctx, db, &rep, end); err != nil {
@@ -275,10 +276,10 @@ func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error)
 			continue
 		}
 		groups[i].Tests, err = query(ctx, db, func(scan scanFunc) (t GroupTest, err error) {
-			err = scan(&t.Name, &t.Runs, &t.LastSeen, &t.InLatest)
+			err = scan(&t.Name, &t.Runs, &t.InLatest)
 			return t, err
 		}, `
-			SELECT t.test, count(DISTINCT r.id) AS runs, date(max(r.created_at)),
+			SELECT t.test, count(DISTINCT r.id) AS runs,
 			       max(r.created_at) = (
 			         SELECT max(created_at) FROM runs
 			         WHERE source = 'scheduled' AND workflow = ?1 AND coalesce(base, 'unknown') = ?2)
@@ -297,14 +298,14 @@ func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error)
 func queryTests(ctx context.Context, db *sql.DB, since, recent string) ([]TestRow, error) {
 	return query(ctx, db, func(scan scanFunc) (row TestRow, err error) {
 		var subtests sql.NullString
-		err = scan(&row.Name, &row.Runs, &row.Recent, &row.LastSeen, &subtests)
+		err = scan(&row.Name, &row.Runs, &row.Recent, &subtests)
 		if subtests.Valid {
 			row.Subtests = strings.Split(subtests.String, "\n")
 		}
 		return row, err
 	}, `
 		SELECT t.test, count(DISTINCT r.id) AS runs,
-		       count(DISTINCT r.id) FILTER (WHERE r.created_at >= ?2) AS recent, date(max(r.created_at)),
+		       count(DISTINCT r.id) FILTER (WHERE r.created_at >= ?2) AS recent,
 		       (SELECT group_concat(name, char(10)) FROM (
 		          SELECT DISTINCT substr(t2.subtest, length(t2.test) + 2) AS name
 		          FROM separate_failures t2 JOIN jobs j2 ON j2.id = t2.job_id JOIN runs r2 ON r2.id = j2.run_id

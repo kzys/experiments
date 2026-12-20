@@ -5,8 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -17,17 +17,6 @@ const (
 	// slowTestTotal is how long a test has to take in a job to be listed.
 	slowTestTotal = 10 * time.Second
 )
-
-// A WaitWeek says how long CI took for the runs created in the seven days from
-// Start that passed on the first attempt.
-type WaitWeek struct {
-	Start        time.Time
-	PullRequests Times
-	MergeQueue   Times
-}
-
-// Both returns the times of pull requests and of the merge queue.
-func (w WaitWeek) Both() []Times { return []Times{w.PullRequests, w.MergeQueue} }
 
 // Times summarizes how long something took.
 type Times struct {
@@ -42,10 +31,13 @@ func summarize(seconds []int) Times {
 		return Times{}
 	}
 	slices.Sort(seconds)
-	at := func(percent int) time.Duration {
-		return time.Duration(seconds[(len(seconds)-1)*percent/100]) * time.Second
-	}
-	return Times{Count: len(seconds), Median: at(50), P90: at(90)}
+	return Times{Count: len(seconds), Median: percentile(seconds, 50), P90: percentile(seconds, 90)}
+}
+
+// percentile returns the shortest of the sorted durations in seconds that at
+// least p percent of them don't exceed. So among few, the 90th is the longest.
+func percentile(sorted []int, p int) time.Duration {
+	return time.Duration(sorted[(len(sorted)*p+99)/100-1]) * time.Second
 }
 
 // A SlowJob says how long a job took when it passed.
@@ -61,6 +53,7 @@ type SlowJob struct {
 	// nil if there are too few to tell.
 	Last  *int
 	Steps []SlowStep // the slowest first
+	Trend Trend
 }
 
 // A SlowStep is a step that takes at least slowStep in most executions of a
@@ -68,32 +61,6 @@ type SlowJob struct {
 type SlowStep struct {
 	Name   string
 	Median time.Duration
-}
-
-func queryWaitWeek(ctx context.Context, db *sql.DB, start time.Time) (WaitWeek, error) {
-	type run struct {
-		queue   bool
-		seconds int
-	}
-	runs, err := query(ctx, db, func(scan scanFunc) (r run, err error) {
-		err = scan(&r.queue, &r.seconds)
-		return r, err
-	}, `
-		SELECT source = 'merge_queue', seconds FROM run_times
-		WHERE workflow = 'CI' AND created_at >= ? AND created_at < ?`,
-		sqlTime(start), sqlTime(start.AddDate(0, 0, 7)))
-	if err != nil {
-		return WaitWeek{}, err
-	}
-	var pulls, queue []int
-	for _, r := range runs {
-		if r.queue {
-			queue = append(queue, r.seconds)
-		} else {
-			pulls = append(pulls, r.seconds)
-		}
-	}
-	return WaitWeek{Start: start, PullRequests: summarize(pulls), MergeQueue: summarize(queue)}, nil
 }
 
 // querySlowJobs returns the jobs whose median is at least slowJob since a
@@ -220,6 +187,11 @@ type SlowTest struct {
 	Linux   Times
 	VM      Times
 	Windows Times
+	// SlowestOn is the platform with the largest median.
+	SlowestOn platform
+	Trend     Trend // on that platform
+	// TimedIn are the jobs that all of the times are from, sorted.
+	TimedIn []string
 	Jobs    int // that it took at least slowTest in, in the latest run
 	// Change is how much the largest median grew from that platform's median in
 	// the period before, or nil if that isn't known.
@@ -276,6 +248,7 @@ func querySlowTests(ctx context.Context, db *sql.DB, since time.Time) ([]SlowTes
 	}
 	type times struct {
 		seconds map[period][]int
+		timedIn map[string]bool // since
 		jobs    int
 	}
 	byTest := map[string]*times{}
@@ -286,16 +259,19 @@ func querySlowTests(ctx context.Context, db *sql.DB, since time.Time) ([]SlowTes
 		}
 		t := byTest[e.test]
 		if t == nil {
-			t = &times{seconds: map[period][]int{}, jobs: e.jobs}
+			t = &times{seconds: map[period][]int{}, timedIn: map[string]bool{}, jobs: e.jobs}
 			byTest[e.test] = t
 		}
 		k := period{p, e.before}
 		t.seconds[k] = append(t.seconds[k], e.seconds)
+		if !e.before {
+			t.timedIn[e.job] = true
+		}
 	}
 
 	var tests []SlowTest
 	for name, t := range byTest {
-		test := SlowTest{Name: name, Jobs: t.jobs}
+		test := SlowTest{Name: name, Jobs: t.jobs, TimedIn: slices.Sorted(maps.Keys(t.timedIn))}
 		var slowest time.Duration
 		for _, c := range []struct {
 			platform platform
@@ -306,7 +282,7 @@ func querySlowTests(ctx context.Context, db *sql.DB, since time.Time) ([]SlowTes
 			if times.Median <= slowest {
 				continue
 			}
-			slowest, test.Change = times.Median, nil
+			slowest, test.SlowestOn, test.Change = times.Median, c.platform, nil
 			if old := summarize(t.seconds[period{c.platform, true}]); old.Count > 0 {
 				change := times.Median - old.Median
 				test.Change = &change
@@ -322,52 +298,13 @@ func querySlowTests(ctx context.Context, db *sql.DB, since time.Time) ([]SlowTes
 	return tests, nil
 }
 
-// WaitMax returns the top of the axis of the chart of WaitWeeks, in minutes.
-func (r Report) WaitMax() int {
-	top := 10
-	for _, w := range r.WaitWeeks {
-		for max(w.PullRequests.Median, w.MergeQueue.Median) > time.Duration(top)*time.Minute {
-			top += 10
-		}
+// duration formats a duration in the unit that suits it, such as "52 s" or
+// "9.3 min".
+func duration(d time.Duration) string {
+	if d < 5*time.Minute {
+		return seconds(d)
 	}
-	return top
-}
-
-// A Line is a line of the chart of WaitWeeks.
-type Line struct {
-	Name   string
-	Class  string // in the style sheet
-	Points []Point
-}
-
-// A Point is a position in a chart, in percent from its top left corner.
-type Point struct{ X, Y float64 }
-
-// WaitLines returns the lines of the chart of WaitWeeks. They skip the weeks
-// without runs.
-func (r Report) WaitLines() []Line {
-	lines := []Line{{Name: "Pull requests", Class: "s1"}, {Name: "Merge queue", Class: "s2"}}
-	for i, w := range r.WaitWeeks {
-		for l, t := range w.Both() {
-			if t.Count == 0 {
-				continue
-			}
-			lines[l].Points = append(lines[l].Points, Point{
-				X: 100 * (float64(i) + 0.5) / float64(len(r.WaitWeeks)),
-				Y: 100 * (1 - t.Median.Minutes()/float64(r.WaitMax())),
-			})
-		}
-	}
-	return slices.DeleteFunc(lines, func(l Line) bool { return len(l.Points) == 0 })
-}
-
-// SVG returns the points for an SVG polyline.
-func (l Line) SVG() string {
-	var b strings.Builder
-	for _, p := range l.Points {
-		fmt.Fprintf(&b, "%.2f,%.2f ", p.X, p.Y)
-	}
-	return strings.TrimSpace(b.String())
+	return minutes(d)
 }
 
 // minutes formats a duration as minutes, such as "9.3 min".

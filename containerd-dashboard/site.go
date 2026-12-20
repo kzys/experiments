@@ -26,17 +26,22 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"drill":         drillURL,
 	"minutes":       minutes,
 	"change":        change,
+	"duration":      duration,
 	"seconds":       seconds,
 	"changeSeconds": changeSeconds,
 	"boxHeight":     func() int { return boxHeight },
 	"boxWidth":      func() int { return boxWidth },
+	"trendHeight":   func() int { return trendHeight },
+	"markHeight":    func() int { return markHeight },
+	"waitHeight":    func() float64 { return waitHeight },
+	"minus":         func(a, b float64) float64 { return a - b },
 	"above":         func(height int) int { return boxHeight - height },
 	"column":        func(i int) int { return i * boxStep },
 	"testTable": func(tests []TestRow, rep Report) testTable {
 		return testTable{tests, rep}
 	},
-	"groupTable": func(tests []GroupTest, group Group, since string) groupTable {
-		return groupTable{tests, group, since}
+	"groupTable": func(tests []GroupTest, group Group, rep Report) groupTable {
+		return groupTable{tests, group, rep}
 	},
 }).ParseFS(web, "web/index.html"))
 
@@ -48,9 +53,9 @@ type testTable struct {
 
 // A groupTable is what the template for a table of GroupTests needs.
 type groupTable struct {
-	Tests []GroupTest
-	Group Group
-	Since string // a date
+	Tests  []GroupTest
+	Group  Group
+	Report Report // that has the group
 }
 
 // drillURL links to the list of failures that match filters, given as
