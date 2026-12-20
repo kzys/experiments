@@ -16,6 +16,8 @@ summary page. The names of failed tests come from the job's log. Jobs that time 
 failed.
 
 The page also shows how long CI takes, for all commits of pull requests.
+`blocking/` shows which jobs decide that. The jobs that others wait for are
+listed in [blocking.go](blocking.go), as GitHub's API doesn't tell.
 
 ## How it works
 

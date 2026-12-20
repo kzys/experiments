@@ -191,4 +191,7 @@ func TestRenderEmpty(t *testing.T) {
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(index), "No runs collected yet.")
+	blocking, err := os.ReadFile(filepath.Join(dir, "blocking", "data.json"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(blocking), "null")
 }

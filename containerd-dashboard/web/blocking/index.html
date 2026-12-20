@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What blocks containerd CI</title>
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="blocking.js"></script>
+</head>
+<body>
+<h1>What blocks containerd CI</h1>
+<p class="note"><a href="../">Summary</a> · <a href="data.json">Download the data</a></p>
+<p id="status" role="status">Loading…</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+
+<div id="app" hidden>
+<p>A run of CI takes as long as the jobs that block it: the last one to finish and, if it had to wait for the early checks, the last of those. Making any other job faster doesn't help, and making a blocking one faster only helps until the next job is the last.</p>
+<form id="options">
+<fieldset><legend>Runs of</legend>
+<label><input type="radio" name="runs" value="pullRequests" checked> Pull requests</label>
+<label><input type="radio" name="runs" value="mergeQueue"> Merge queue</label>
+</fieldset>
+<label>Marked run (UTC) <select name="run"></select></label>
+</form>
+<p id="marked" role="status"></p>
+
+<h2>Jobs</h2>
+<p class="note">Runs since <span id="since"></span> that passed on the first attempt. Bars start when a job can, at once or after the early checks (dashed line), and end at the median. Each dot is a run, placed as if its early checks had taken as long as usual. Minutes include waiting for a machine. If a job has variants, the last one to finish counts. Blocked is how many of the runs with the job it blocked.</p>
+<p class="key"><span><i class="dot ran"></i>Blocked the run</span><span><i class="dot waited"></i>Blocked it, mostly by waiting for a machine</span><span><i class="dot"></i>Didn't block</span><span><i class="mark"></i>Marked run</span></p>
+<div class="scroll" id="jobs"></div>
+
+<h2>Runs</h2>
+<p class="note">One column per run, from its start at the bottom to its end, with only what blocked it. Click a column, or a dot above, to mark that run.</p>
+<p class="key"><span><i class="box checks"></i>Early checks</span><span><i class="box ran"></i>Last job</span><span><i class="box waited"></i>Waiting for a machine</span></p>
+<form id="order">
+<fieldset><legend>Order</legend>
+<label><input type="radio" name="order" value="date" checked> By date</label>
+<label><input type="radio" name="order" value="length"> Longest first</label>
+</fieldset>
+</form>
+<div id="runs"></div>
+
+<h2>Waiting for macOS machines</h2>
+<p class="note">How long jobs on macOS waited for a machine each day, in runs of pull requests and the merge queue that finished, even if they failed, but not if they were run again. Runs are often cancelled when a pull request is updated, so some long waits are missing. The solid bar is how long the slowest 10% waited at least, and the light one is the longest wait.</p>
+<div id="macos"></div>
+</div>
+<div id="tip" hidden></div>
+</body>
+</html>

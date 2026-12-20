@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
@@ -101,6 +102,14 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "blocking"), 0o755); err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(dir, "blocking", "data.json"), func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(rep.Blocking)
+	}); err != nil {
+		return err
+	}
 	// GitHub Pages doesn't compress files of types it doesn't know.
 	if err := writeFile(filepath.Join(dir, "ci.db.gz"), func(w io.Writer) error {
 		src, err := os.Open(path)
@@ -114,7 +123,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}); err != nil {
 		return err
 	}
-	for _, name := range []string{"failures.html", "failures.js", "sort.js", "style.css"} {
+	for _, name := range []string{"blocking/blocking.js", "blocking/index.html", "failures.html", "failures.js", "sort.js", "style.css"} {
 		b, err := web.ReadFile("web/" + name)
 		if err != nil {
 			return err
