@@ -38,12 +38,18 @@ data branch.
 Steps of jobs are stored if they took at least a minute. Runs that were stored
 before steps were are read again when `collect` looks at their day.
 
+Times of tests come from one run a day, of a pull request merged to main, since
+they take about 150 MB of downloads. They are read from the JUnit files in
+its artifacts and from the logs of its jobs, which GitHub keeps for 90 days.
+Only tests that took at least a second are stored, in `test-times/` on the
+data branch.
+
 Actions' built-in token is enough. It can read public data of other
 repositories, but nothing that only containerd's maintainers can see.
 
 To collect more days, run the workflow by hand with `days` set. A day takes
-about 100 requests, and the token is limited to 5,000 an hour, so do at most 45
-days at a time. Runs already collected aren't read again unless they
+about 130 requests, and the token is limited to 5,000 an hour, so do at most 35
+new days at a time. Runs already collected aren't read again unless they
 lack steps, so if some fail, run it again an hour later.
 
 The repository needs Settings > Pages > Source set to "GitHub Actions".

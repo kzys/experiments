@@ -14,6 +14,8 @@ const (
 	slowJob = 10 * time.Minute // the median of the jobs to list
 	// minTimes is how many times it takes to say what is typical.
 	minTimes = 5
+	// slowTestTotal is how long a test has to take in a job to be listed.
+	slowTestTotal = 10 * time.Second
 )
 
 // A WaitWeek says how long CI took for the runs created in the seven days from
@@ -211,6 +213,115 @@ func querySlowSteps(ctx context.Context, db *sql.DB, workflow, job string, since
 	return steps, nil
 }
 
+// A SlowTest says how long a test took in a job, in total if the job runs it
+// more than once.
+type SlowTest struct {
+	Name    string
+	Linux   Times
+	VM      Times
+	Windows Times
+	Jobs    int // that it took at least slowTest in, in the latest run
+	// Change is how much the largest median grew from that platform's median in
+	// the period before, or nil if that isn't known.
+	Change *time.Duration
+}
+
+// Platforms returns the times on Linux, VMs and Windows.
+func (t SlowTest) Platforms() []Times { return []Times{t.Linux, t.VM, t.Windows} }
+
+// slowest returns the largest median.
+func (t SlowTest) slowest() time.Duration {
+	return max(t.Linux.Median, t.VM.Median, t.Windows.Median)
+}
+
+// querySlowTests returns the tests whose median on any platform is at least
+// slowTestTotal since a time, the slowest first. Times below slowTest aren't
+// stored, so a job only counts for a test that has times in most of its runs,
+// and only if it has at least minTimes runs. Otherwise, a single slow run would
+// look typical.
+func querySlowTests(ctx context.Context, db *sql.DB, since time.Time) ([]SlowTest, error) {
+	type execution struct {
+		test, job string
+		seconds   int
+		before    bool // since
+		jobs      int  // that have times of the test in the latest run
+	}
+	executions, err := query(ctx, db, func(scan scanFunc) (e execution, err error) {
+		err = scan(&e.test, &e.job, &e.seconds, &e.before, &e.jobs)
+		return e, err
+	}, `
+		WITH times AS (
+		  SELECT t.test, j.name AS job, sum(t.seconds) AS seconds,
+		         r.id AS run, r.created_at, r.created_at < ?1 AS before
+		  FROM test_times t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
+		  WHERE r.created_at >= ?2
+		  GROUP BY j.id, t.test),
+		job_runs AS (
+		  SELECT job, before, count(DISTINCT run) AS runs FROM times GROUP BY 1, 2),
+		typical AS (
+		  SELECT t.test, t.job, t.before
+		  FROM times t JOIN job_runs USING (job, before)
+		  GROUP BY 1, 2, 3 HAVING max(runs) >= ?3 AND 2 * count(*) > max(runs))
+		SELECT test, job, CAST(round(seconds) AS INTEGER), before,
+		       (SELECT count(*) FROM times l WHERE l.test = times.test AND l.run = latest.run)
+		FROM times JOIN (SELECT run FROM times ORDER BY created_at DESC, run DESC LIMIT 1) latest
+		JOIN typical USING (test, job, before)`,
+		sqlTime(since), sqlTime(since.AddDate(0, 0, -reportDays)), minTimes)
+	if err != nil {
+		return nil, err
+	}
+	type period struct {
+		platform platform
+		before   bool // since
+	}
+	type times struct {
+		seconds map[period][]int
+		jobs    int
+	}
+	byTest := map[string]*times{}
+	for _, e := range executions {
+		p, ok := jobPlatform(e.job)
+		if !ok {
+			continue
+		}
+		t := byTest[e.test]
+		if t == nil {
+			t = &times{seconds: map[period][]int{}, jobs: e.jobs}
+			byTest[e.test] = t
+		}
+		k := period{p, e.before}
+		t.seconds[k] = append(t.seconds[k], e.seconds)
+	}
+
+	var tests []SlowTest
+	for name, t := range byTest {
+		test := SlowTest{Name: name, Jobs: t.jobs}
+		var slowest time.Duration
+		for _, c := range []struct {
+			platform platform
+			times    *Times
+		}{{linux, &test.Linux}, {vm, &test.VM}, {windows, &test.Windows}} {
+			times := summarize(t.seconds[period{c.platform, false}])
+			*c.times = times
+			if times.Median <= slowest {
+				continue
+			}
+			slowest, test.Change = times.Median, nil
+			if old := summarize(t.seconds[period{c.platform, true}]); old.Count > 0 {
+				change := times.Median - old.Median
+				test.Change = &change
+			}
+		}
+		if slowest >= slowTestTotal {
+			tests = append(tests, test)
+		}
+	}
+	slices.SortFunc(tests, func(a, b SlowTest) int {
+		return cmp.Or(cmp.Compare(b.slowest(), a.slowest()), cmp.Compare(a.Name, b.Name))
+	})
+	return tests, nil
+}
+
 // WaitMax returns the top of the axis of the chart of WaitWeeks, in minutes.
 func (r Report) WaitMax() int {
 	top := 10
@@ -270,4 +381,18 @@ func change(d time.Duration) string {
 		return "0.0 min"
 	}
 	return fmt.Sprintf("%+.1f min", d.Minutes())
+}
+
+// seconds formats a duration as whole seconds, such as "52 s".
+func seconds(d time.Duration) string {
+	return fmt.Sprintf("%.0f s", d.Seconds())
+}
+
+// changeSeconds formats how much a duration of whole seconds changed, such as
+// "+3 s".
+func changeSeconds(d time.Duration) string {
+	if d == 0 {
+		return "0 s"
+	}
+	return fmt.Sprintf("%+.0f s", d.Seconds())
 }

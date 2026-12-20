@@ -63,7 +63,7 @@ func TestReport(t *testing.T) {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ci.db")
-	require.NoError(t, createDB(t.Context(), path, runs, merged))
+	require.NoError(t, createDB(t.Context(), path, runs, merged, nil))
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer db.Close()
@@ -104,7 +104,7 @@ func TestReport(t *testing.T) {
 	assert.Equal(t, 2, rep.Weeks[4].Failed)
 	assert.Equal(t, 100, rep.AxisMax())
 
-	require.NoError(t, renderSite(t.Context(), dir, runs, merged, now))
+	require.NoError(t, renderSite(t.Context(), dir, runs, merged, nil, now))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(index), "&lt;b&gt;spec with spaces")
@@ -115,7 +115,7 @@ func TestReport(t *testing.T) {
 
 func TestRenderEmpty(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, renderSite(t.Context(), dir, nil, nil, time.Now()))
+	require.NoError(t, renderSite(t.Context(), dir, nil, nil, nil, time.Now()))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(index), "No runs collected yet.")

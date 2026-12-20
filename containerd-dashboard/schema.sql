@@ -38,6 +38,15 @@ CREATE TABLE steps (
 
 CREATE INDEX steps_by_job ON steps (job_id);
 
+-- How long tests took in passed jobs, in one run a day of a pull request merged to
+-- main. Only has tests that took at least a second, without subtests. A test has
+-- a row for each time the job ran it.
+CREATE TABLE test_times (
+  job_id INTEGER NOT NULL REFERENCES jobs,
+  test TEXT NOT NULL,
+  seconds REAL NOT NULL
+) STRICT;
+
 -- The failed tests that the logs of failed jobs name.
 CREATE TABLE failed_tests (
   job_id INTEGER NOT NULL REFERENCES jobs,

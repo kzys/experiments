@@ -3,7 +3,7 @@ const collator = new Intl.Collator("en", { numeric: true });
 // text returns what a cell is sorted by: its data-sort attribute, or else its
 // text without a unit.
 function text(cell) {
-  return cell.dataset.sort ?? cell.textContent.trim().replace(/(%| min)$/, "");
+  return cell.dataset.sort ?? cell.textContent.trim().replace(/(%| min| s)$/, "");
 }
 
 // makeSortable lets the reader sort a table by clicking on the headers in its

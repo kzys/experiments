@@ -18,15 +18,17 @@ import (
 var web embed.FS
 
 var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
-	"percent": percent,
-	"half":    func(n int) int { return n / 2 },
-	"day":     func(t time.Time) string { return t.Format("Jan 2") },
-	"isoday":  func(t time.Time) string { return t.Format(time.DateOnly) },
-	"weekend": func(t time.Time) string { return t.AddDate(0, 0, 7).Format(time.DateOnly) },
-	"minute":  func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
-	"drill":   drillURL,
-	"minutes": minutes,
-	"change":  change,
+	"percent":       percent,
+	"half":          func(n int) int { return n / 2 },
+	"day":           func(t time.Time) string { return t.Format("Jan 2") },
+	"isoday":        func(t time.Time) string { return t.Format(time.DateOnly) },
+	"weekend":       func(t time.Time) string { return t.AddDate(0, 0, 7).Format(time.DateOnly) },
+	"minute":        func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
+	"drill":         drillURL,
+	"minutes":       minutes,
+	"change":        change,
+	"seconds":       seconds,
+	"changeSeconds": changeSeconds,
 	"testTable": func(tests []TestRow, groups []Group, since string) testTable {
 		return testTable{tests, groups, since}
 	},
@@ -64,7 +66,7 @@ func drillURL(filters ...string) (string, error) {
 
 // renderSite writes the pages, and the database that they are made from, to
 // dir.
-func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]MergedPull, now time.Time) error {
+func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]MergedPull, samples []TestSample, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -74,7 +76,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}
 	defer os.RemoveAll(tmp)
 	path := filepath.Join(tmp, "ci.db")
-	if err := createDB(ctx, path, runs, merged); err != nil {
+	if err := createDB(ctx, path, runs, merged, samples); err != nil {
 		return err
 	}
 	db, err := sql.Open("sqlite", path)

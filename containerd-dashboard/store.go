@@ -72,9 +72,30 @@ type MergedPull struct {
 	Base   string `json:"base"`
 }
 
+// A TestSample has the times of the slow tests in one run.
+type TestSample struct {
+	RunID int64      `json:"run_id"`
+	Jobs  []JobTests `json:"jobs"`
+}
+
+// JobTests are the slow tests of a job that passed.
+type JobTests struct {
+	JobID int64 `json:"job_id"`
+	// Tests has a test more than once if the job runs it more than once. It is
+	// empty if GitHub doesn't have the results.
+	Tests []TestTime `json:"tests"`
+}
+
+// A TestTime is how long a test took once.
+type TestTime struct {
+	Name    string  `json:"name"`
+	Seconds float64 `json:"seconds"`
+}
+
 // A store keeps runs in a directory, in one file of JSON lines for each day
 // on which runs were created. Merged pull requests are in a file of their own,
-// since a run's pull request can be merged long after it.
+// since a run's pull request can be merged long after it. The directory
+// test-times has a file with a TestSample for each day that has one.
 type store struct {
 	dir string
 }
@@ -123,6 +144,59 @@ func (s store) save(day time.Time, runs []Run) error {
 	return s.write(s.path(day), buf.Bytes())
 }
 
+func (s store) testTimesPath(day time.Time) string {
+	return filepath.Join(s.dir, "test-times", day.Format(time.DateOnly)+".json")
+}
+
+// loadTestTimes returns the sample of the runs created on day, or nil if there
+// is none.
+func (s store) loadTestTimes(day time.Time) (*TestSample, error) {
+	sample, err := readTestTimes(s.testTimesPath(day))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sample, nil
+}
+
+func (s store) loadAllTestTimes() ([]TestSample, error) {
+	paths, err := filepath.Glob(filepath.Join(s.dir, "test-times", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var all []TestSample
+	for _, path := range paths {
+		sample, err := readTestTimes(path)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, sample)
+	}
+	return all, nil
+}
+
+func (s store) saveTestTimes(day time.Time, sample TestSample) error {
+	b, err := json.Marshal(sample)
+	if err != nil {
+		return err
+	}
+	return s.write(s.testTimesPath(day), b)
+}
+
+func readTestTimes(path string) (TestSample, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return TestSample{}, err
+	}
+	var sample TestSample
+	if err := json.Unmarshal(b, &sample); err != nil {
+		return TestSample{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return sample, nil
+}
+
 func (s store) mergedPath() string {
 	return filepath.Join(s.dir, "merged-pulls.json")
 }
@@ -154,7 +228,7 @@ func (s store) saveMerged(merged map[string]MergedPull) error {
 
 // write replaces a file, or leaves it alone if it fails.
 func (s store) write(path string, b []byte) error {
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"

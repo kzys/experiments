@@ -16,7 +16,7 @@ var schema string
 
 // createDB writes runs to a new SQLite database at path. It needs the merged
 // pull requests by commit to tell which runs tested merged code.
-func createDB(ctx context.Context, path string, runs []Run, merged map[string]MergedPull) (err error) {
+func createDB(ctx context.Context, path string, runs []Run, merged map[string]MergedPull, samples []TestSample) (err error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
@@ -40,6 +40,15 @@ func createDB(ctx context.Context, path string, runs []Run, merged map[string]Me
 		}
 		if err := insertRun(ctx, tx, r, merged); err != nil {
 			return fmt.Errorf("run %d: %w", r.ID, err)
+		}
+	}
+	for _, s := range samples {
+		for _, j := range s.Jobs {
+			for _, t := range j.Tests {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO test_times VALUES (?, ?, ?)", j.JobID, t.Name, t.Seconds); err != nil {
+					return fmt.Errorf("test times of run %d: %w", s.RunID, err)
+				}
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

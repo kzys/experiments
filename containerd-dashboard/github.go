@@ -189,11 +189,21 @@ func (c *client) failedTests(ctx context.Context, jobID int64) ([]string, error)
 		tests, err = failedTests(r)
 		return err
 	})
-	var status *statusError
-	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusGone) {
+	if gone(err) {
 		return nil, nil
 	}
 	return tests, err
+}
+
+// gone reports whether GitHub doesn't have something, or no longer does.
+func gone(err error) bool {
+	var status *statusError
+	return errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusGone)
+}
+
+// pageQuery asks for a page of pageSize items, counted from 1.
+func pageQuery(page int) url.Values {
+	return url.Values{"per_page": {strconv.Itoa(pageSize)}, "page": {strconv.Itoa(page)}}
 }
 
 // timedOut reports whether a cancelled job was cancelled because it ran for

@@ -71,7 +71,11 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return renderSite(ctx, *out, runs, merged, now)
+		samples, err := store{dir: *data}.loadAllTestTimes()
+		if err != nil {
+			return err
+		}
+		return renderSite(ctx, *out, runs, merged, samples, now)
 
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
