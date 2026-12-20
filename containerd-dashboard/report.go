@@ -25,7 +25,6 @@ type Report struct {
 	Since time.Time
 	// Groups has the runs on changes first, then the scheduled ones.
 	Groups []Group
-	Weeks  []Week // of merged pull requests to main
 	// Tests are the tests that failed in runs on changes, except in
 	// MassFailures.
 	Tests        []TestRow
@@ -89,13 +88,6 @@ type GroupTest struct {
 	InLatest bool // whether it failed in the latest run of the group
 }
 
-// A Week counts the runs created in the seven days from Start.
-type Week struct {
-	Start  time.Time
-	Runs   int
-	Failed int
-}
-
 // A TestRow counts the runs in which a test failed.
 type TestRow struct {
 	Name     string
@@ -154,17 +146,6 @@ func (r Report) OlderTests() []TestRow {
 	return slices.DeleteFunc(slices.Clone(r.Tests), func(t TestRow) bool { return t.Recent > 0 })
 }
 
-// Headline returns the runs of merged pull requests to main, or nil if there
-// were none. Unlike the merge queue, they run the integration tests.
-func (r Report) Headline() *Group {
-	for _, g := range r.Groups {
-		if g.Base == "main" && g.Source == "merged_pr" {
-			return &g
-		}
-	}
-	return nil
-}
-
 // queryReport reads the report as of now from a database that createDB made.
 func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error) {
 	// Count whole days, as the filters of the failures page do.
@@ -191,20 +172,12 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		return Report{}, err
 	}
 	for i := maxWeeks; i > 0; i-- {
-		w := Week{Start: end.AddDate(0, 0, -7*i)}
+		week := end.AddDate(0, 0, -7*i)
 		// Leave out weeks that the data doesn't fully cover.
-		if w.Start.Before(start) {
+		if week.Before(start) {
 			continue
 		}
-		if err := db.QueryRowContext(ctx, `
-			SELECT count(*), count(*) FILTER (WHERE failed)
-			FROM expected_runs
-			WHERE source = 'merged_pr' AND base = 'main' AND created_at >= ? AND created_at < ?`,
-			sqlTime(w.Start), sqlTime(w.Start.AddDate(0, 0, 7))).Scan(&w.Runs, &w.Failed); err != nil {
-			return Report{}, err
-		}
-		rep.Weeks = append(rep.Weeks, w)
-		wait, err := queryWaitWeek(ctx, db, w.Start)
+		wait, err := queryWaitWeek(ctx, db, week)
 		if err != nil {
 			return Report{}, err
 		}
@@ -369,15 +342,4 @@ func percent(part, whole int) int {
 		return 0
 	}
 	return int(math.Round(100 * float64(part) / float64(whole)))
-}
-
-// AxisMax returns the top of the weekly chart's axis, in percent.
-func (r Report) AxisMax() int {
-	top := 10
-	for _, w := range r.Weeks {
-		for percent(w.Failed, w.Runs) > top {
-			top += 10
-		}
-	}
-	return top
 }

@@ -15,10 +15,7 @@ h2 { font-size: 1.15rem; margin: 2.5rem 0 .25rem; }
 h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
 p { margin: .25rem 0 1rem; max-width: 45rem; }
 a { color: inherit; }
-.note, th, .tile span, .axis, .x { color: var(--muted); }
-.tiles { display: flex; flex-wrap: wrap; gap: 1rem 3rem; margin: 1.5rem 0; }
-.tile span { display: block; }
-.tile b { font-size: 1.9rem; font-weight: 600; line-height: 1.2; }
+.note, th, .axis, .x { color: var(--muted); }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: .4rem .75rem .4rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -50,8 +47,6 @@ ul { margin: .25rem 0; padding-left: 1.2rem; }
 .axis { position: absolute; right: 100%; margin-right: .5rem; transform: translateY(-50%); font-size: .8rem; white-space: nowrap; }
 .cols { position: absolute; inset: 0; display: flex; }
 .col { flex: 1; position: relative; outline: none; }
-.bar { position: absolute; bottom: 0; left: 50%; width: min(24px, 70%); transform: translateX(-50%); background: var(--series); border-radius: 4px 4px 0 0; }
-.col:hover .bar, .col:focus .bar { opacity: .75; }
 .s1 { color: var(--series); }
 .s2 { color: var(--series-2); }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; font-size: .9rem; }
