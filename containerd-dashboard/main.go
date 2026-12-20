@@ -1,5 +1,6 @@
 // Containerd-dashboard collects the results of containerd's CI from GitHub
-// and renders them as static pages about failures on merged code.
+// and renders them as static pages about how often it fails and how long it
+// takes.
 //
 // Usage:
 //

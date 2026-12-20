@@ -145,10 +145,15 @@ func TestReportTimes(t *testing.T) {
 	}}, rep.SlowTests, "the change is that of Windows")
 
 	require.NoError(t, renderSite(t.Context(), dir, runs, nil, samples, now))
-	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	require.NoError(t, err)
-	for _, want := range []string{"&#43;10.0 min", "100%", "Dec 16: 40.0 min, 5 runs", "Test: 36.5 min", "60 s", "&#43;10 s"} {
-		assert.Contains(t, string(index), want)
+	for name, want := range map[string][]string{
+		"index.html":          {"Dec 16: 40.0 min, 5 runs"},
+		"slowness/index.html": {"&#43;10.0 min", "100%", "Test: 36.5 min", "60 s", "&#43;10 s"},
+	} {
+		page, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		for _, w := range want {
+			assert.Contains(t, string(page), w, name)
+		}
 	}
 }
 

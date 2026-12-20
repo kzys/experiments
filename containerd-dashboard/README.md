@@ -1,9 +1,9 @@
 # containerd-dashboard
 
-Static pages about CI failures on [containerd](https://github.com/containerd/containerd)
-code that should have passed: https://kzys.github.io/experiments/containerd-dashboard/
+Static pages about how often the CI of [containerd](https://github.com/containerd/containerd)
+fails and how long it takes: https://kzys.github.io/experiments/containerd-dashboard/
 
-These runs count:
+For failures, these runs count, as they should have passed:
 
 - runs of main's merge queue, which only has builds and unit tests since
   November 18, 2026
@@ -11,13 +11,14 @@ These runs count:
   all that release branches have
 - scheduled runs: nightly and the two periodic Windows ones
 
-Failures on other commits of pull requests are in the database, but not on the
-summary page. The names of failed tests come from the job's log. Jobs that time out count as
+Failures on other commits of pull requests are in the database, but only
+`failures/` shows them. The names of failed tests come from the job's log. Jobs that time out count as
 failed.
 
-The page also shows how long CI takes, for all commits of pull requests.
-`blocking/` shows which jobs decide that. The jobs that others wait for are
-listed in [blocking.go](blocking.go), as GitHub's API doesn't tell.
+`flakiness/` has the details of these runs. The main page and `slowness/` also
+show how long CI takes, for all commits of pull requests, and `blocking/` which
+jobs decide that. The jobs that others wait for are listed in
+[blocking.go](blocking.go), as GitHub's API doesn't tell.
 
 ## How it works
 
@@ -28,9 +29,9 @@ The [workflow](../.github/workflows/containerd-dashboard.yml) runs every 6 hours
    lines per day. GitHub deletes logs after 90 days, so this branch is the only
    copy of older results. It looks at the last 7 days, since jobs can be run
    again later.
-2. `render` loads the data into a new SQLite database and makes the summary
-   page from it. [schema.sql](schema.sql) describes the tables.
-3. The page and the database are published to GitHub Pages. `failures.html`
+2. `render` loads the data into a new SQLite database and makes the pages
+   from it. [schema.sql](schema.sql) describes the tables.
+3. The pages and the database are published to GitHub Pages. `failures/`
    queries the same database in the browser, with SQLite's official
    WebAssembly build.
 

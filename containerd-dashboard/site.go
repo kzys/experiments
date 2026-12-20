@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 )
@@ -18,7 +19,20 @@ import (
 //go:embed web
 var web embed.FS
 
-var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
+// pages are the pages that show a Report, by their path.
+var pages = map[string]*template.Template{
+	"index.html":           parsePage("index.html"),
+	"flakiness/index.html": parsePage("flakiness/index.html"),
+	"slowness/index.html":  parsePage("slowness/index.html"),
+}
+
+// parsePage returns the template in web/ for a page. It panics if the template
+// is invalid, so only call it for embedded ones at startup.
+func parsePage(name string) *template.Template {
+	return template.Must(template.New(path.Base(name)).Funcs(funcs).ParseFS(web, "web/common.html", "web/"+name))
+}
+
+var funcs = template.FuncMap{
 	"percent":       percent,
 	"half":          func(n int) int { return n / 2 },
 	"day":           func(t time.Time) string { return t.Format("Jan 2") },
@@ -44,7 +58,7 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"groupTable": func(tests []GroupTest, group Group, rep Report) groupTable {
 		return groupTable{tests, group, rep}
 	},
-}).ParseFS(web, "web/index.html"))
+}
 
 // A testTable is what the template for a table of TestRows needs.
 type testTable struct {
@@ -60,7 +74,7 @@ type groupTable struct {
 }
 
 // drillURL links to the list of failures that match filters, given as
-// alternating names and values.
+// alternating names and values. It is relative to the main page.
 func drillURL(filters ...string) (string, error) {
 	if len(filters)%2 != 0 {
 		return "", errors.New("drill: odd number of arguments")
@@ -69,7 +83,7 @@ func drillURL(filters ...string) (string, error) {
 	for i := 0; i < len(filters); i += 2 {
 		q.Set(filters[i], filters[i+1])
 	}
-	return "failures.html?" + q.Encode(), nil
+	return "failures/?" + q.Encode(), nil
 }
 
 // renderSite writes the pages, and the database that they are made from, to
@@ -83,11 +97,11 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	path := filepath.Join(tmp, "ci.db")
-	if err := createDB(ctx, path, runs, merged, samples); err != nil {
+	dbPath := filepath.Join(tmp, "ci.db")
+	if err := createDB(ctx, dbPath, runs, merged, samples); err != nil {
 		return err
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return err
 	}
@@ -97,13 +111,12 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 		return err
 	}
 
-	if err := writeFile(filepath.Join(dir, "index.html"), func(w io.Writer) error {
-		return indexPage.Execute(w, rep)
-	}); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "blocking"), 0o755); err != nil {
-		return err
+	for name, page := range pages {
+		if err := writeFile(filepath.Join(dir, name), func(w io.Writer) error {
+			return page.Execute(w, rep)
+		}); err != nil {
+			return err
+		}
 	}
 	if err := writeFile(filepath.Join(dir, "blocking", "data.json"), func(w io.Writer) error {
 		return json.NewEncoder(w).Encode(rep.Blocking)
@@ -112,7 +125,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}
 	// GitHub Pages doesn't compress files of types it doesn't know.
 	if err := writeFile(filepath.Join(dir, "ci.db.gz"), func(w io.Writer) error {
-		src, err := os.Open(path)
+		src, err := os.Open(dbPath)
 		if err != nil {
 			return err
 		}
@@ -123,19 +136,26 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}); err != nil {
 		return err
 	}
-	for _, name := range []string{"blocking/blocking.js", "blocking/index.html", "failures.html", "failures.js", "sort.js", "style.css"} {
+	for _, name := range []string{"blocking/blocking.js", "blocking/index.html", "blocking/jobs.js", "blocking/summary.js", "failures/failures.js", "failures/index.html", "sort.js", "style.css"} {
 		b, err := web.ReadFile("web/" + name)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+		if err := writeFile(filepath.Join(dir, name), func(w io.Writer) error {
+			_, err := w.Write(b)
+			return err
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// writeFile creates a file, and its directory if needed, with what write writes.
 func writeFile(path string, write func(io.Writer) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	f, err := os.Create(path)
 	if err != nil {
 		return err

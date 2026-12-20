@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flakiness of containerd CI</title>
+<link rel="stylesheet" href="../style.css">
+<script type="module" src="../sort.js"></script>
+</head>
+<body>
+<h1>Flakiness of containerd CI</h1>
+<nav class="note"><a href="../">Summary</a> · <a href="../slowness/">Slowness</a> · <a href="../blocking/">What blocks CI</a> · <a href="../failures/">Search failures</a></nav>
+<p class="note">Updated {{minute .GeneratedAt}}.</p>
+<p>What failed in runs that should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out.</p>
+{{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
+{{template "dayskey"}}
+<p class="note">Recent days change as more PRs are merged. Sort by the dates to see the latest failures first.</p>
+{{template "testedby"}}
+
+{{if .ChangeGroups}}
+<h2>Tests that failed</h2>
+<p class="note">Number of runs since {{day .Since}} in which each test failed, in the merge queue or on merged PRs. Tests that failed most in the last 7 days come first. The boxes only count runs on branches and with jobs where the test is known to run.{{if .MassFailures}} Leaves out <a href="#together">jobs in which many tests failed together</a>, but the linked lists include them.{{end}}</p>
+{{with .RecentTests}}{{template "tests" testTable . $}}{{else}}<p>None in the last 7 days.</p>{{end}}
+{{with .OlderTests}}<details><summary>{{len .}} not seen in the last 7 days</summary>
+{{template "tests" testTable . $}}
+</details>{{end}}
+{{end}}
+
+{{with .MassFailures}}
+<h2 id="together">Many tests failed together</h2>
+<p class="note">Jobs on merged PRs and in the merge queue since {{day $.Since}} in which 10 or more tests failed, probably for one reason.</p>
+<div class="scroll"><table>
+<tr><th>Job<th>Branch<th class="n">Failed tests<th class="n">Date</tr>
+{{range .}}<tr><td class="name"><a href="https://github.com/containerd/containerd/actions/runs/{{.RunID}}/job/{{.JobID}}">{{.Job}}</a><td>{{.Base}}<td class="n">{{.Tests}}<td class="n">{{.Date}}</tr>
+{{end}}</table></div>
+{{end}}
+
+{{range $group := .ScheduledGroups}}
+<h2>{{.Title}} on {{.Base}}</h2>
+<p class="note">{{.Failed}} of {{.Runs}} runs failed since {{day $.Since}}. The latest, on {{.Latest}}, {{if .FailedInARow}}failed{{else}}passed{{end}}.{{if .Tests}} The log doesn't say which tests passed, so the boxes of a test start at its first failure, and runs that failed without naming any test are blank.{{end}}</p>
+{{with .CurrentTests}}<h3>Failed in the latest run</h3>
+{{template "scheduled" groupTable . $group $}}{{else}}{{if .FailedInARow}}<p>The log of the latest run names no failed test. <a href="../{{drill "base" .Base "source" "scheduled" "workflow" .Workflow "from" $since}}">See the step that failed</a>.</p>{{end}}{{end}}
+{{with .EarlierTests}}<details><summary>{{len .}} failed only in earlier runs</summary>
+{{template "scheduled" groupTable . $group $}}
+</details>{{end}}
+{{end}}
+
+<h2>Failures without a test name</h2>
+<p class="note">Failed jobs whose log names no failed test, by the step that failed. Most are setup problems or timeouts. The boxes count executions of the jobs that have failed in that step.</p>
+<div class="scroll"><table>
+<tr><th>Step{{template "dayshead" .}}<th class="n">Failed jobs</tr>
+{{range .Steps}}<tr><td class="name"><a href="../{{drill "source" "expected" "step" .Name "from" $since}}">{{.Name}}</a>{{template "days" .Days}}<td class="n">{{.Jobs}}</tr>
+{{else}}<tr><td colspan="3">None.</tr>
+{{end}}</table></div>
+
+<h2>Jobs</h2>
+<p class="note">Jobs that failed at least once since {{day .Since}}. Jobs that time out count as failed. The boxes count executions, so a run can count more than once.</p>
+<div class="scroll"><table>
+<tr><th>Job<th>Workflow{{template "dayshead" .}}<th class="n">Executions<th class="n">Failed<th class="n">Share<th class="n">Average time</tr>
+{{range .Jobs}}<tr><td class="name"><a href="../{{drill "source" "expected" "workflow" .Workflow "job" .Name "from" $since}}">{{.Name}}</a><td>{{.Workflow}}{{template "days" .Days}}<td class="n">{{.Executions}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Executions}}%<td class="n">{{.Minutes}} min</tr>
+{{end}}</table></div>
+{{end}}
+</body>
+</html>
+{{define "tests"}}{{$since := isoday .Report.Since}}<div class="scroll"><table>
+<tr><th>Test{{template "dayshead" .Report}}<th class="n">Failed<br>runs</tr>
+{{range .Tests}}<tr><td class="name"><a href="../{{drill "source" "expected" "workflow" "CI" "test" .Name "from" $since}}">{{.Name}}</a>{{with .Subtests}}<details><summary>{{len .}} failed subtest{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.}}{{end}}</ul></details>{{end}}{{template "days" .Days}}<td class="n">{{.Runs}}</tr>
+{{end}}</table></div>{{end}}
+{{define "scheduled"}}{{$since := isoday .Report.Since}}{{$group := .Group}}<div class="scroll"><table>
+<tr><th>Test{{template "dayshead" .Report}}<th class="n">Failed runs<th class="n">Share</tr>
+{{range .Tests}}<tr><td class="name"><a href="../{{drill "base" $group.Base "source" "scheduled" "workflow" $group.Workflow "test" .Name "from" $since}}">{{.Name}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{percent .Runs $group.Runs}}%</tr>
+{{end}}</table></div>{{end}}
