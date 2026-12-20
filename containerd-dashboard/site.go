@@ -29,8 +29,12 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"change":        change,
 	"seconds":       seconds,
 	"changeSeconds": changeSeconds,
-	"testTable": func(tests []TestRow, groups []Group, since string) testTable {
-		return testTable{tests, groups, since}
+	"boxHeight":     func() int { return boxHeight },
+	"boxWidth":      func() int { return boxWidth },
+	"above":         func(height int) int { return boxHeight - height },
+	"column":        func(i int) int { return i * boxStep },
+	"testTable": func(tests []TestRow, rep Report) testTable {
+		return testTable{tests, rep}
 	},
 	"groupTable": func(tests []GroupTest, group Group, since string) groupTable {
 		return groupTable{tests, group, since}
@@ -40,8 +44,7 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 // A testTable is what the template for a table of TestRows needs.
 type testTable struct {
 	Tests  []TestRow
-	Groups []Group // that the tests are counted by
-	Since  string  // a date
+	Report Report // that has the tests
 }
 
 // A groupTable is what the template for a table of GroupTests needs.
