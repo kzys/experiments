@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// parallelRuns is how many runs to read at once.
+// parallelRuns is how many runs, or jobs of one run, to read at once.
 const parallelRuns = 4
 
 // summaryJob only reports whether other jobs failed.
@@ -53,7 +53,8 @@ func collect(ctx context.Context, gh *client, st store, now time.Time, days int)
 	if err != nil {
 		return err
 	}
-	if err := updateMerged(st, pulls); err != nil {
+	merged, err := updateMerged(st, pulls)
+	if err != nil {
 		return err
 	}
 	bases := map[string]string{}
@@ -67,24 +68,29 @@ func collect(ctx context.Context, gh *client, st store, now time.Time, days int)
 			break
 		}
 		day := today.AddDate(0, 0, -i)
-		if err := collectDay(ctx, gh, st, bases, day); err != nil {
+		if err := errors.Join(
+			collectDay(ctx, gh, st, bases, day),
+			collectTestTimes(ctx, gh, st, merged, day),
+		); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", day.Format(time.DateOnly), err))
 		}
 	}
 	return errors.Join(append(errs, ctx.Err())...)
 }
 
-func updateMerged(st store, pulls []apiPull) error {
+// updateMerged adds pulls to the stored merged pull requests, and returns them
+// all by commit.
+func updateMerged(st store, pulls []apiPull) (map[string]MergedPull, error) {
 	merged, err := st.loadMerged()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, p := range pulls {
 		if p.MergedAt != nil {
 			merged[p.Head.SHA] = MergedPull{Number: p.Number, Base: p.Base.Ref}
 		}
 	}
-	return st.saveMerged(merged)
+	return merged, st.saveMerged(merged)
 }
 
 func collectDay(ctx context.Context, gh *client, st store, bases map[string]string, day time.Time) error {

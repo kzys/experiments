@@ -115,6 +115,15 @@
 {{range .}}<tr><td class="name">{{.Name}}{{with .Steps}}<details><summary>{{len .}} slow step{{if gt (len .) 1}}s{{end}}</summary><ul>{{range .}}<li>{{.Name}}: {{minutes .Median}}{{end}}</ul></details>{{end}}<td>{{.Workflow}}<td class="n">{{.Times.Count}}<td class="n">{{minutes .Times.Median}}<td class="n">{{minutes .Times.P90}}<td class="n">{{with .Change}}{{change .}}{{end}}<td class="n">{{with .Last}}{{.}}%{{end}}</tr>
 {{end}}</table></div>
 {{end}}
+
+{{with .SlowTests}}
+<h2>Slowest tests</h2>
+<p class="note">Median time that a test took in a job since {{day $.Since}}, in one run a day of a pull request merged to main. If a job runs a test twice, as Linux Integration does with some, it is the total. Change is that of the slowest platform, from the 30 days before. Only tests that take 10 seconds or more somewhere are listed. A blank means that the test doesn't run there or usually takes less than a second. Jobs is how many it took at least a second in, in the latest run. CI doesn't publish times for critest, Kubernetes Node E2E and some unit tests.</p>
+<div class="scroll"><table>
+<tr><th>Test<th class="n">Linux<th class="n">VM<th class="n">Windows<th class="n">Change<th class="n">Jobs</tr>
+{{range .}}<tr><td class="name">{{.Name}}{{range .Platforms}}<td class="n">{{if .Count}}{{seconds .Median}}{{end}}{{end}}<td class="n">{{with .Change}}{{changeSeconds .}}{{end}}<td class="n">{{.Jobs}}</tr>
+{{end}}</table></div>
+{{end}}
 {{end}}
 </body>
 </html>

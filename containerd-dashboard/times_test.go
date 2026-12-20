@@ -33,11 +33,11 @@ func TestReportTimes(t *testing.T) {
 		at := now.AddDate(0, 0, -daysAgo)
 		started := at.Add(2 * time.Minute)
 		return Run{ID: id, Workflow: "CI", Trigger: trigger, Commit: "other", Attempt: 1, CreatedAt: at, Base: "main", Jobs: []Job{
-			{ID: id + 1, Name: "Integration", StartedAt: started, Seconds: 60 * integrationMinutes, Steps: []Step{
+			{ID: id + 1, Name: "Windows Integration (a)", StartedAt: started, Seconds: 60 * integrationMinutes, Steps: []Step{
 				{Name: "Use org/action@0123456789abcdef0123456789abcdef01234567", Seconds: 90},
 				{Name: "Test", Seconds: 60*integrationMinutes - 90},
 			}},
-			{ID: id + 2, Name: "Build", StartedAt: started, Seconds: 120, Steps: []Step{}},
+			{ID: id + 2, Name: "Linux Integration (b)", StartedAt: started, Seconds: 120, Steps: []Step{}},
 		}}
 	}
 	retried := run(PullRequest, 1, 300)
@@ -59,9 +59,29 @@ func TestReportTimes(t *testing.T) {
 		runs[len(runs)-1-2*i].Jobs[0].Steps = nil
 	}
 
+	// The tests ran in each of the runs that passed lately or long ago.
+	var samples []TestSample
+	for i, r := range runs {
+		if r.Trigger != PullRequest || r.Attempt > 1 || r.Jobs[0].Failure != nil || r.Jobs[0].Name == "Linux Integration (b)" {
+			continue
+		}
+		slow := TestTime{"TestSlow", 30}
+		if r.CreatedAt.Before(now.AddDate(0, 0, -30)) {
+			slow.Seconds = 25
+		}
+		tests := []TestTime{slow, slow, {"TestFast", 9}}
+		if i == len(runs)-2 {
+			tests = append(tests, TestTime{"TestSlowOnce", 30})
+		}
+		samples = append(samples, TestSample{RunID: r.ID, Jobs: []JobTests{
+			{JobID: r.Jobs[0].ID, Tests: tests},
+			{JobID: r.Jobs[1].ID, Tests: []TestTime{{"TestSlow", 2}}},
+		}})
+	}
+
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ci.db")
-	require.NoError(t, createDB(t.Context(), path, runs, nil))
+	require.NoError(t, createDB(t.Context(), path, runs, nil, samples))
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer db.Close()
@@ -80,17 +100,26 @@ func TestReportTimes(t *testing.T) {
 	// The retried run's job passed, so it counts here.
 	change, finishesLast := 10*time.Minute, 100
 	assert.Equal(t, []SlowJob{{
-		Workflow: "CI", Name: "Integration",
+		Workflow: "CI", Name: "Windows Integration (a)",
 		Times:  Times{Count: 7, Median: 38 * time.Minute, P90: 38 * time.Minute},
 		Change: &change,
 		Last:   &finishesLast,
 		Steps:  []SlowStep{{"Test", 38*time.Minute - 90*time.Second}, {"Use org/action", 90 * time.Second}},
-	}}, rep.SlowJobs, "Build is too fast")
+	}}, rep.SlowJobs, "the Linux job is too fast")
 
-	require.NoError(t, renderSite(t.Context(), dir, runs, nil, now))
+	testChange := 10 * time.Second
+	assert.Equal(t, []SlowTest{{
+		Name:    "TestSlow",
+		Linux:   Times{Count: 5, Median: 2 * time.Second, P90: 2 * time.Second},
+		Windows: Times{Count: 5, Median: time.Minute, P90: time.Minute},
+		Jobs:    2,
+		Change:  &testChange,
+	}}, rep.SlowTests, "the change is that of Windows")
+
+	require.NoError(t, renderSite(t.Context(), dir, runs, nil, samples, now))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
-	for _, want := range []string{"&#43;10.0 min", "100%", "Pull requests: 40.0 min, 5 runs", "Test: 36.5 min"} {
+	for _, want := range []string{"&#43;10.0 min", "100%", "Pull requests: 40.0 min, 5 runs", "Test: 36.5 min", "60 s", "&#43;10 s"} {
 		assert.Contains(t, string(index), want)
 	}
 }

@@ -38,6 +38,7 @@ type Report struct {
 
 	WaitWeeks []WaitWeek
 	SlowJobs  []SlowJob
+	SlowTests []SlowTest
 }
 
 // A Group is the runs of one workflow that tested a branch in the same way.
@@ -206,6 +207,9 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 			return Report{}, err
 		}
 		rep.WaitWeeks = append(rep.WaitWeeks, wait)
+	}
+	if rep.SlowTests, err = querySlowTests(ctx, db, rep.Since); err != nil {
+		return Report{}, err
 	}
 	if rep.SlowJobs, err = querySlowJobs(ctx, db, rep.Since); err != nil {
 		return Report{}, err
