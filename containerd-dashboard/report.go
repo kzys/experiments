@@ -52,6 +52,7 @@ type Group struct {
 	// FailedInARow counts the failed runs since the last one that passed, even
 	// those before the report's period. It is 0 if the latest run passed.
 	FailedInARow int
+	Days         Days        // counts runs
 	Tests        []GroupTest // only for scheduled runs
 }
 
@@ -100,8 +101,8 @@ type TestRow struct {
 	Name     string
 	Subtests []string // without the name of the test
 	Runs     int
-	Recent   int   // runs in the last recentDays days
-	ByGroup  []int // runs, in the order of ChangeGroups
+	Recent   int  // runs in the last recentDays days
+	Days     Days // counts runs, without those that don't have the test
 	LastSeen string
 }
 
@@ -128,7 +129,8 @@ type JobRow struct {
 	Name       string
 	Executions int
 	Failed     int
-	Minutes    int // on average
+	Minutes    int  // on average
+	Days       Days // counts executions
 }
 
 // ChangeGroups returns the groups that aren't scheduled.
@@ -214,7 +216,7 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 	if rep.SlowJobs, err = querySlowJobs(ctx, db, rep.Since); err != nil {
 		return Report{}, err
 	}
-	if rep.Tests, err = queryTests(ctx, db, since, sqlTime(end.AddDate(0, 0, -recentDays)), rep.ChangeGroups()); err != nil {
+	if rep.Tests, err = queryTests(ctx, db, since, sqlTime(end.AddDate(0, 0, -recentDays))); err != nil {
 		return Report{}, err
 	}
 
@@ -253,6 +255,9 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 		WHERE r.created_at >= ?
 		GROUP BY r.workflow, j.name HAVING failures > 0 ORDER BY failures DESC, r.workflow, j.name`, since)
 	if err != nil {
+		return Report{}, err
+	}
+	if err := addDays(ctx, db, &rep, end); err != nil {
 		return Report{}, err
 	}
 	return rep, nil
@@ -314,16 +319,15 @@ func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error)
 	return groups, nil
 }
 
-// queryTests returns the tests that failed in the groups, which must not be
-// scheduled ones. Those that failed most since recent come first.
-func queryTests(ctx context.Context, db *sql.DB, since, recent string, groups []Group) ([]TestRow, error) {
-	tests, err := query(ctx, db, func(scan scanFunc) (row TestRow, err error) {
+// queryTests returns the tests that failed in runs on changes, without their
+// Days. Those that failed most since recent come first.
+func queryTests(ctx context.Context, db *sql.DB, since, recent string) ([]TestRow, error) {
+	return query(ctx, db, func(scan scanFunc) (row TestRow, err error) {
 		var subtests sql.NullString
 		err = scan(&row.Name, &row.Runs, &row.Recent, &row.LastSeen, &subtests)
 		if subtests.Valid {
 			row.Subtests = strings.Split(subtests.String, "\n")
 		}
-		row.ByGroup = make([]int, len(groups))
 		return row, err
 	}, `
 		SELECT t.test, count(DISTINCT r.id) AS runs,
@@ -337,37 +341,6 @@ func queryTests(ctx context.Context, db *sql.DB, since, recent string, groups []
 		FROM separate_failures t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
 		WHERE r.source IN ('merge_queue', 'merged_pr') AND r.created_at >= ?1
 		GROUP BY t.test ORDER BY recent DESC, runs DESC, t.test`, since, recent)
-	if err != nil {
-		return nil, err
-	}
-	byName := map[string]TestRow{}
-	for _, t := range tests {
-		byName[t.Name] = t
-	}
-
-	type cell struct {
-		test, base, source string
-		runs               int
-	}
-	cells, err := query(ctx, db, func(scan scanFunc) (c cell, err error) {
-		err = scan(&c.test, &c.base, &c.source, &c.runs)
-		return c, err
-	}, `
-		SELECT t.test, coalesce(r.base, 'unknown'), r.source, count(DISTINCT r.id)
-		FROM separate_failures t JOIN jobs j ON j.id = t.job_id JOIN runs r ON r.id = j.run_id
-		WHERE r.source IN ('merge_queue', 'merged_pr') AND r.created_at >= ?
-		GROUP BY 1, 2, 3`, since)
-	if err != nil {
-		return nil, err
-	}
-	for _, c := range cells {
-		i := slices.IndexFunc(groups, func(g Group) bool { return g.Base == c.base && g.Source == c.source })
-		if i < 0 {
-			return nil, fmt.Errorf("no group for %s of %s", c.source, c.base)
-		}
-		byName[c.test].ByGroup[i] += c.runs
-	}
-	return tests, nil
 }
 
 type scanFunc func(dest ...any) error

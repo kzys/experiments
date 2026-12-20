@@ -6,6 +6,8 @@
   --line: light-dark(#e4e4e4, #333333);
   --series: light-dark(#257de0, #338ced);
   --series-2: light-dark(#eb6834, #d95926);
+  --failed: light-dark(#dc3c3d, #eb6263);
+  --passed: light-dark(#c2c2c2, #555555);
 }
 body { margin: 0 auto; max-width: 64rem; padding: 2rem 1rem 4rem; background: var(--surface); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 h1 { font-size: 1.6rem; margin: 0; }
@@ -29,6 +31,17 @@ th[aria-sort=ascending] button::after { content: "↑"; }
 th[aria-sort=descending] button::after { content: "↓"; }
 .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .name { overflow-wrap: anywhere; min-width: 16rem; }
+.days svg { display: block; margin-top: .2rem; }
+.days { width: 1%; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+th.days button { display: flex; justify-content: space-between; width: 100%; }
+rect.failed { fill: var(--failed); }
+rect.passed { fill: var(--passed); }
+.key { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; color: var(--muted); font-size: .9rem; }
+.key i { display: inline-block; width: 6px; height: 16px; margin-right: .4rem; vertical-align: text-bottom; }
+i.failed { background: var(--failed); }
+i.passed { background: var(--passed); }
+i.mixed { background: linear-gradient(var(--passed) 50%, var(--failed) 50%); }
 summary { cursor: pointer; }
 td details { color: var(--muted); font-size: .9em; }
 ul { margin: .25rem 0; padding-left: 1.2rem; }
