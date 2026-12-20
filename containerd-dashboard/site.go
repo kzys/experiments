@@ -22,7 +22,6 @@ var indexPage = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"half":          func(n int) int { return n / 2 },
 	"day":           func(t time.Time) string { return t.Format("Jan 2") },
 	"isoday":        func(t time.Time) string { return t.Format(time.DateOnly) },
-	"weekend":       func(t time.Time) string { return t.AddDate(0, 0, 7).Format(time.DateOnly) },
 	"minute":        func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
 	"drill":         drillURL,
 	"minutes":       minutes,

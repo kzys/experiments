@@ -12,29 +12,6 @@
 <p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
 <p>All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out, but you can <a href="failures.html">search all failures</a>. There is also <a href="#times">how long CI takes</a>.</p>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
-{{with .Headline}}
-<div class="tiles">
-<div class="tile"><span>CI runs on PRs merged to main that failed, since {{day $.Since}}</span><b>{{percent .Failed .Runs}}%</b><span>{{.Failed}} of {{.Runs}}</span></div>
-</div>
-{{end}}
-
-{{with .Weeks}}{{$max := $.AxisMax}}
-<h2>Failed runs on PRs merged to main, by week</h2>
-<p class="note">Share of CI runs on the merged commits, for the seven days from each date. Recent weeks change as more PRs are merged.</p>
-<div class="chart">
-<div class="grid" style="top: 0"><span class="axis">{{$max}}%</span></div>
-<div class="grid" style="top: 50%"><span class="axis">{{half $max}}%</span></div>
-<div class="grid" style="top: 100%"><span class="axis">0%</span></div>
-<div class="cols">
-{{range .}}{{$p := percent .Failed .Runs}}<a class="col" href="{{drill "base" "main" "source" "merged_pr" "from" (isoday .Start) "to" (weekend .Start)}}"><div class="bar" style="height: {{percent $p $max}}%"></div><span class="x">{{day .Start}}</span><span class="tip">From {{day .Start}}: {{$p}}%, {{.Failed}} of {{.Runs}} runs</span></a>
-{{end}}</div>
-</div>
-<details><summary>Show as a table</summary>
-<table><tr><th>Week from<th class="n">Runs<th class="n">Failed<th class="n">Share</tr>
-{{range .}}<tr><td data-sort="{{isoday .Start}}">{{day .Start}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
-{{end}}</table></details>
-{{end}}
-
 <h2>Branches</h2>
 <p class="note">Runs since {{day .Since}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
 <p class="key"><span><i class="failed"></i>All failed that day</span><span><i class="mixed"></i>Some failed</span><span><i class="passed"></i>All passed</span><span>Blank: nothing ran</span></p>

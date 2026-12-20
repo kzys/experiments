@@ -125,10 +125,7 @@ func TestReport(t *testing.T) {
 		{Workflow: "Hyper-V", Name: "Integration", Executions: 2, Failed: 1, Minutes: 10},
 	}, rep.Jobs)
 
-	require.Len(t, rep.Weeks, 5, "the week that started before the data is left out")
-	assert.Equal(t, 2, rep.Weeks[4].Runs)
-	assert.Equal(t, 2, rep.Weeks[4].Failed)
-	assert.Equal(t, 100, rep.AxisMax())
+	assert.Len(t, rep.WaitWeeks, 5, "the week that started before the data is left out")
 
 	require.NoError(t, renderSite(t.Context(), dir, runs, merged, nil, now))
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
