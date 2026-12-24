@@ -28,6 +28,7 @@ func TestReport(t *testing.T) {
 
 	retried := run(PullRequest, "CI", "", 2, "TestA/y")
 	retried.Commit = "merged"
+	retried.Attempt = 4
 	retried.Jobs = append(retried.Jobs, Job{ID: 9999, Name: "Integration", StartedAt: now, Seconds: 600})
 	mergedToMain := run(PullRequest, "CI", "", 3, "TestA")
 	mergedToMain.Commit = "merged to main"
@@ -47,10 +48,12 @@ func TestReport(t *testing.T) {
 	empty.Jobs = nil
 	noTests := run(Schedule, "Hyper-V", "main", 0, "x")
 	noTests.Jobs[0].Failure = &Failure{Step: "Build"}
+	old := run(MergeQueue, "CI", "main", 40, "TestOld")
+	old.Attempt = 2
 	runs := []Run{
 		run(MergeQueue, "CI", "main", 1, "TestA/x", "<b>spec with spaces"),
 		run(MergeQueue, "CI", "main", 3),
-		run(MergeQueue, "CI", "main", 40, "TestOld"),
+		old,
 		setup,
 		mergedToMain,
 		older,
@@ -85,6 +88,9 @@ func TestReport(t *testing.T) {
 	assert.Equal(t, Day{Date: ago, Failed: 1, Ran: 2}, last(rep.Tests[0].Days), "the run in the merge queue has the job, and the one on release/2.0 lacks the test")
 	assert.Equal(t, Day{Date: ago, Failed: 1, Ran: 3}, last(rep.Jobs[0].Days))
 	assert.Zero(t, rep.Tests[0].Days[len(rep.Tests[0].Days)-1-4].Ran, "without the job in which many tests failed")
+	assert.Equal(t, Day{Date: ago.AddDate(0, 0, 1), Failed: 1, Ran: 1, Reruns: 3}, rep.Groups[2].Days[len(rep.Groups[2].Days)-1-2])
+	assert.Equal(t, 24, rep.Groups[2].Days.Height())
+	assert.Equal(t, "Failed on 1 of 1 days, last on Dec 15, 3 re-runs", rep.Groups[2].Days.Summary())
 	hyperV := rep.Groups[4].Tests[0].Days
 	assert.Zero(t, hyperV[len(hyperV)-4].Ran, "a run that passed before the first failure")
 	assert.Equal(t, 1, hyperV[len(hyperV)-2].Ran, "a run that passed")
@@ -116,7 +122,7 @@ func TestReport(t *testing.T) {
 	assert.Equal(t, []Group{
 		{Base: "main", Source: "merge_queue", Workflow: "CI", Runs: 4, Failed: 3, Latest: "2026-12-16", FailedInARow: 2},
 		{Base: "main", Source: "merged_pr", Workflow: "CI", Runs: 2, Failed: 2, Latest: "2026-12-14", FailedInARow: 2},
-		{Base: "release/2.4", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1, Latest: "2026-12-15", FailedInARow: 1},
+		{Base: "release/2.4", Source: "merged_pr", Workflow: "CI", Runs: 1, Failed: 1, Reruns: 3, Latest: "2026-12-15", FailedInARow: 1},
 		{Base: "release/2.0", Source: "merged_pr", Workflow: "CI", Runs: 1, Latest: "2026-12-14"},
 		{Base: "main", Source: "scheduled", Workflow: "Hyper-V", Runs: 4, Failed: 2, Latest: "2026-12-17", FailedInARow: 1,
 			Tests: []GroupTest{{Name: "TestHyperV", Runs: 1}}},
@@ -148,6 +154,7 @@ func TestReport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(index), `href="failures/?base=main&amp;from=2026-11-18&amp;source=merge_queue&amp;workflow=CI"`)
 	assert.Contains(t, string(index), `<time datetime="2026-12-17T12:00:00Z">2026-12-17 12:00 UTC</time>`)
+	assert.Contains(t, string(index), "<title>Dec 15: 1 of 1 failed, 3 re-runs</title>")
 	assert.FileExists(t, filepath.Join(dir, "localtime.js"))
 	flakiness, err := os.ReadFile(filepath.Join(dir, "flakiness", "index.html"))
 	require.NoError(t, err)
@@ -188,6 +195,7 @@ func TestDaysSummary(t *testing.T) {
 	date := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
 	assert.Equal(t, "Failed on 1 of 2 days, last on Dec 17", Days{{Date: date, Failed: 1, Ran: 2}, {}, {Ran: 1}}.Summary())
 	assert.Equal(t, "Passed every day, 1 in total", Days{{}, {Ran: 1}}.Summary())
+	assert.Equal(t, "Passed every day, 1 in total, 1 re-run", Days{{}, {Ran: 1, Reruns: 1}}.Summary())
 }
 
 func TestRenderEmpty(t *testing.T) {

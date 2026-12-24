@@ -13,6 +13,7 @@ type Day struct {
 	Date   time.Time
 	Failed int
 	Ran    int
+	Reruns int // only counted for groups
 }
 
 // Days are consecutive days, the latest last.
@@ -45,13 +46,16 @@ const (
 	boxStep   = 4 // from one box to the next
 	// minBoxPart is the height of the smallest part, so that one failure among
 	// many is visible, and so is one success.
-	minBoxPart = 3
+	minBoxPart  = 3
+	rerunsTop   = boxHeight + 2 // where the bars for re-runs start
+	rerunHeight = 2             // for each re-run
 )
 
 // Summary says in words on how many days something failed.
 func (d Days) Summary() string {
-	var failed, ran int
+	var failed, ran, reruns int
 	for _, day := range d {
+		reruns += day.Reruns
 		if day.Ran > 0 {
 			ran++
 		}
@@ -59,11 +63,34 @@ func (d Days) Summary() string {
 			failed++
 		}
 	}
-	if failed == 0 {
-		return fmt.Sprintf("Passed every day, %d in total", ran)
+	s := fmt.Sprintf("Passed every day, %d in total", ran)
+	if failed > 0 {
+		s = fmt.Sprintf("Failed on %d of %d days, last on %s", failed, ran, d[d.LastFailure()-1].Date.Format("Jan 2"))
 	}
-	return fmt.Sprintf("Failed on %d of %d days, last on %s", failed, ran, d[d.LastFailure()-1].Date.Format("Jan 2"))
+	switch reruns {
+	case 0:
+	case 1:
+		s += ", 1 re-run"
+	default:
+		s += fmt.Sprintf(", %d re-runs", reruns)
+	}
+	return s
 }
+
+// Height returns the height of the boxes, with the bars for re-runs below them
+// if there are any.
+func (d Days) Height() int {
+	height := boxHeight
+	for _, day := range d {
+		if day.Reruns > 0 {
+			height = max(height, rerunsTop+day.RerunsHeight())
+		}
+	}
+	return height
+}
+
+// RerunsHeight returns the height of the bar for the day's re-runs.
+func (d Day) RerunsHeight() int { return rerunHeight * d.Reruns }
 
 // Width returns the width of the boxes of all days.
 func (d Days) Width() int { return boxStep * len(d) }
@@ -125,6 +152,25 @@ func addDays(ctx context.Context, db *sql.DB, rep *Report, end time.Time) error 
 		GROUP BY 1, 2, 3, 4`)
 	if err != nil {
 		return err
+	}
+	type groupReruns struct {
+		key         groupKey
+		day, reruns int // day counts from DaysSince
+	}
+	reruns, err := query(ctx, db, func(scan scanFunc) (r groupReruns, err error) {
+		err = scan(&r.key.base, &r.key.source, &r.key.workflow, &r.day, &r.reruns)
+		return r, err
+	}, `
+		SELECT coalesce(base, 'unknown'), source, workflow,
+		       CAST(julianday(date(created_at)) - julianday(date(?1)) AS INTEGER), sum(attempts - 1)
+		FROM expected_runs WHERE created_at >= ?1
+		GROUP BY 1, 2, 3, 4`, sqlTime(rep.DaysSince))
+	if err != nil {
+		return err
+	}
+	// The groups have all of these days, as both queries read the same runs.
+	for _, r := range reruns {
+		groups[r.key][r.day].Reruns = r.reruns
 	}
 	for i, g := range rep.Groups {
 		rep.Groups[i].Days = groups[groupKey{g.Base, g.Source, g.Workflow}]

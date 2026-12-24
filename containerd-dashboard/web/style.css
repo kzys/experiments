@@ -8,6 +8,7 @@
   --waited: light-dark(#eb6834, #d95926);
   --failed: light-dark(#dc3c3d, #eb6263);
   --passed: light-dark(#c2c2c2, #555555);
+  --reruns: light-dark(#8e63ce, #a583e0);
 }
 body { margin: 0; padding: 2rem 1.5rem 4rem; background: var(--surface); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 h1 { font-size: 1.6rem; margin: 0; }
@@ -36,6 +37,7 @@ th.days button { width: 100%; }
 rect.failed { fill: var(--failed); }
 rect.passed { fill: var(--passed); }
 .days path:not(.changed) { stroke: var(--line); }
+rect.reruns { fill: var(--reruns); }
 rect.spread { fill: var(--passed); opacity: .6; }
 path.changed { stroke: var(--text); stroke-dasharray: 3 3; }
 rect.median { fill: var(--series); }
@@ -43,6 +45,7 @@ rect.median { fill: var(--series); }
 .key i { display: inline-block; width: 6px; height: 16px; margin-right: .4rem; vertical-align: text-bottom; }
 i.failed { background: var(--failed); }
 i.passed { background: var(--passed); }
+.key i.reruns { height: 8px; background: var(--reruns); vertical-align: baseline; }
 i.mixed { background: linear-gradient(var(--passed) 50%, var(--failed) 50%); }
 summary { cursor: pointer; }
 td details { color: var(--muted); font-size: .9em; }

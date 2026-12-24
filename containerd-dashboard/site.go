@@ -46,6 +46,7 @@ var funcs = template.FuncMap{
 	"seconds":       seconds,
 	"changeSeconds": changeSeconds,
 	"boxHeight":     func() int { return boxHeight },
+	"rerunsTop":     func() int { return rerunsTop },
 	"boxWidth":      func() int { return boxWidth },
 	"trendHeight":   func() int { return trendHeight },
 	"markHeight":    func() int { return markHeight },

@@ -53,6 +53,7 @@ type Group struct {
 	Workflow string
 	Runs     int
 	Failed   int
+	Reruns   int    // how many times any of the runs was run again
 	Latest   string // the date of the latest run
 	// FailedInARow counts the failed runs since the last one that passed, even
 	// those before the report's period. It is 0 if the latest run passed.
@@ -245,11 +246,12 @@ func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error)
 
 func queryGroups(ctx context.Context, db *sql.DB, since string) ([]Group, error) {
 	groups, err := query(ctx, db, func(scan scanFunc) (g Group, err error) {
-		err = scan(&g.Base, &g.Source, &g.Workflow, &g.Runs, &g.Failed, &g.Latest, &g.FailedInARow)
+		err = scan(&g.Base, &g.Source, &g.Workflow, &g.Runs, &g.Failed, &g.Reruns, &g.Latest, &g.FailedInARow)
 		return g, err
 	}, `
 		SELECT branch, source, workflow, count(*) FILTER (WHERE created_at >= ?1) AS runs,
-		       count(*) FILTER (WHERE failed AND created_at >= ?1), date(max(created_at)),
+		       count(*) FILTER (WHERE failed AND created_at >= ?1),
+		       coalesce(sum(attempts - 1) FILTER (WHERE created_at >= ?1), 0), date(max(created_at)),
 		       count(*) FILTER (WHERE failed AND created_at > coalesce(passed_at, ''))
 		FROM (
 		  SELECT *, coalesce(base, 'unknown') AS branch,
