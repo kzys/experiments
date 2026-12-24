@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>containerd CI</title>
 <link rel="stylesheet" href="style.css">
+<script type="module" src="localtime.js"></script>
 <script type="module" src="sort.js"></script>
 <script type="module" src="blocking/summary.js"></script>
 </head>
 <body>
 <h1>containerd CI</h1>
-<p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{minute .GeneratedAt}}.</p>
+<p class="note">Unofficial. Built from <a href="https://github.com/containerd/containerd/actions">public CI results</a>, updated {{template "time" .GeneratedAt}}.</p>
 {{$since := isoday .Since}}
 <h2>Flakiness</h2>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}
