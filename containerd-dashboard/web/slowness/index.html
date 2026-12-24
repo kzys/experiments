@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slowness of containerd CI</title>
 <link rel="stylesheet" href="../style.css">
+<script type="module" src="../localtime.js"></script>
 <script type="module" src="../sort.js"></script>
 </head>
 <body>
 <h1>Slowness of containerd CI</h1>
 <nav class="note"><a href="../">Summary</a> · <a href="../flakiness/">Flakiness</a> · <a href="../blocking/">What blocks CI</a> · <a href="../failures/">Search failures</a></nav>
-<p class="note">Updated {{minute .GeneratedAt}}.</p>
+<p class="note">Updated {{template "time" .GeneratedAt}}.</p>
 <p>The jobs and tests that take the longest.</p>
 {{if not (or .SlowJobs .SlowTests)}}<p>Nothing slow was collected yet.</p>{{end}}
 

@@ -147,6 +147,8 @@ func TestReport(t *testing.T) {
 	index, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(index), `href="failures/?base=main&amp;from=2026-11-18&amp;source=merge_queue&amp;workflow=CI"`)
+	assert.Contains(t, string(index), `<time datetime="2026-12-17T12:00:00Z">2026-12-17 12:00 UTC</time>`)
+	assert.FileExists(t, filepath.Join(dir, "localtime.js"))
 	flakiness, err := os.ReadFile(filepath.Join(dir, "flakiness", "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(flakiness), "&lt;b&gt;spec with spaces")

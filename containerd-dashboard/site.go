@@ -38,6 +38,7 @@ var funcs = template.FuncMap{
 	"day":           func(t time.Time) string { return t.Format("Jan 2") },
 	"isoday":        func(t time.Time) string { return t.Format(time.DateOnly) },
 	"minute":        func(t time.Time) string { return t.Format("2006-01-02 15:04 MST") },
+	"rfc3339":       func(t time.Time) string { return t.Format(time.RFC3339) },
 	"drill":         drillURL,
 	"minutes":       minutes,
 	"change":        change,
@@ -136,7 +137,7 @@ func renderSite(ctx context.Context, dir string, runs []Run, merged map[string]M
 	}); err != nil {
 		return err
 	}
-	for _, name := range []string{"blocking/blocking.js", "blocking/index.html", "blocking/jobs.js", "blocking/summary.js", "failures/failures.js", "failures/index.html", "sort.js", "style.css"} {
+	for _, name := range []string{"blocking/blocking.js", "blocking/index.html", "blocking/jobs.js", "blocking/summary.js", "failures/failures.js", "failures/index.html", "localtime.js", "sort.js", "style.css"} {
 		b, err := web.ReadFile("web/" + name)
 		if err != nil {
 			return err

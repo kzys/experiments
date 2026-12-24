@@ -1,3 +1,4 @@
+{{define "time"}}<time datetime="{{rfc3339 .}}">{{minute .}}</time>{{end}}
 {{define "dayskey"}}<p class="key"><span><i class="failed"></i>All failed that day</span><span><i class="mixed"></i>Some failed</span><span><i class="passed"></i>All passed</span><span>Blank: nothing ran</span></p>{{end}}
 {{define "dayshead"}}<th class="n days"><span class="ends"><span><span class="hidden">Failures by day, </span>{{day .DaysSince}}</span> <span>{{day .GeneratedAt}}</span></span>{{end}}
 {{define "days"}}<td class="days" data-sort="{{.LastFailure}}"><svg width="{{.Width}}" height="{{boxHeight}}" role="img" aria-label="{{.Summary}}">{{range $i, $d := .}}{{if .Ran}}{{$h := .FailedHeight}}<g><title>{{day .Date}}: {{.Failed}} of {{.Ran}} failed</title><rect class="passed" x="{{column $i}}" width="{{boxWidth}}" height="{{boxHeight}}"/>{{if $h}}<rect class="failed" x="{{column $i}}" y="{{above $h}}" width="{{boxWidth}}" height="{{$h}}"/>{{end}}</g>{{end}}{{end}}</svg>{{end}}

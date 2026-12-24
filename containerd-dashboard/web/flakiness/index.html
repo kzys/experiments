@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flakiness of containerd CI</title>
 <link rel="stylesheet" href="../style.css">
+<script type="module" src="../localtime.js"></script>
 <script type="module" src="../sort.js"></script>
 </head>
 <body>
 <h1>Flakiness of containerd CI</h1>
 <nav class="note"><a href="../">Summary</a> · <a href="../slowness/">Slowness</a> · <a href="../blocking/">What blocks CI</a> · <a href="../failures/">Search failures</a></nav>
-<p class="note">Updated {{minute .GeneratedAt}}.</p>
+<p class="note">Updated {{template "time" .GeneratedAt}}.</p>
 <p>What failed in runs that should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out.</p>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}{{$since := isoday .Since}}
 {{template "dayskey"}}
