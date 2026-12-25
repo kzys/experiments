@@ -15,12 +15,12 @@
 {{$since := isoday .Since}}
 <h2>Flakiness</h2>
 {{if not .Groups}}<p>No runs collected yet.</p>{{else}}
-<p class="note">How often CI fails on each branch. All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out. Numbers are for runs since {{day .Since}}, and the boxes go back to {{day .DaysSince}}. A run failed if any of its jobs did, even if it passed when it was run again.</p>
-{{template "dayskey"}}
+<p class="note">How often CI fails on each branch. All of these runs should have passed: they tested a branch itself, or a change that was approved or merged. Failures on other commits of pull requests are left out. Numbers are for runs since {{day .Since}}, and the boxes go back to {{day .DaysSince}}. A run failed if any of its jobs did, even if it passed when it was run again. Re-runs is how many times runs were run again in total, with all or only some of their jobs.</p>
+{{template "dayskey" true}}
 <p class="note">Recent days change as more PRs are merged. Sort by the dates to see the latest failures first.</p>
 <div class="scroll"><table>
-<tr><th>Branch<th>Tested by{{template "dayshead" .}}<th class="n">Runs<th class="n">Failed<th class="n">Share</tr>
-{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%</tr>
+<tr><th>Branch<th>Tested by{{template "dayshead" .}}<th class="n">Runs<th class="n">Failed<th class="n">Share<th class="n">Re-runs</tr>
+{{range .Groups}}<tr><td>{{.Base}}<td class="name"><a href="{{drill "base" .Base "source" .Source "workflow" .Workflow "from" $since}}">{{.Title}}</a>{{template "days" .Days}}<td class="n">{{.Runs}}<td class="n">{{.Failed}}<td class="n">{{percent .Failed .Runs}}%<td class="n">{{.Reruns}}</tr>
 {{end}}</table></div>
 {{template "testedby"}}
 {{end}}
