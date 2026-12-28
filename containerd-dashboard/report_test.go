@@ -154,6 +154,7 @@ func TestReport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(index), `href="failures/?base=main&amp;from=2026-11-18&amp;source=merge_queue&amp;workflow=CI"`)
 	assert.Contains(t, string(index), `<time datetime="2026-12-17T12:00:00Z">2026-12-17 12:00 UTC</time>`)
+	assert.Contains(t, string(index), `<time datetime="2026-12-17T14:07:00Z">2026-12-17 14:07 UTC</time>`)
 	assert.Contains(t, string(index), "<title>Dec 15: 1 of 1 failed, 3 re-runs</title>")
 	assert.FileExists(t, filepath.Join(dir, "localtime.js"))
 	flakiness, err := os.ReadFile(filepath.Join(dir, "flakiness", "index.html"))
@@ -177,6 +178,25 @@ func assertDays(t *testing.T, failed, ran int, days Days) {
 	assert.Equal(t, failed, f)
 	if ran >= 0 {
 		assert.Equal(t, ran, r)
+	}
+}
+
+func TestNextUpdate(t *testing.T) {
+	workflow, err := os.ReadFile("../.github/workflows/containerd-dashboard.yml")
+	require.NoError(t, err)
+	assert.Contains(t, string(workflow), fmt.Sprintf("- cron: %q\n      timezone: %s\n", updateCron, updateTimezone))
+
+	for _, c := range []struct{ now, want string }{
+		{"2026-12-17T14:06:59Z", "2026-12-17T14:07:00Z"},
+		{"2026-12-17T14:07:00Z", "2026-12-17T20:07:00Z"},
+		{"2026-12-17T23:41:00Z", "2026-12-18T02:07:00Z"},
+		{"2026-07-01T12:00:00Z", "2026-07-01T13:07:00Z"}, // daylight saving time
+	} {
+		now, err := time.Parse(time.RFC3339, c.now)
+		require.NoError(t, err)
+		next, err := nextUpdate(now)
+		require.NoError(t, err)
+		assert.Equal(t, c.want, next.Format(time.RFC3339))
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/robfig/cron/v3"
 )
 
 const (
@@ -17,10 +19,28 @@ const (
 	recentDays = 7  // tests that failed in them are shown first
 )
 
+// The workflow's schedule, which it can't share with other code.
+const (
+	updateCron     = "7 */6 * * *"
+	updateTimezone = "America/Los_Angeles"
+)
+
+// nextUpdate returns when the next update after now is scheduled, in UTC.
+// GitHub may start it hours later, or skip it.
+func nextUpdate(now time.Time) (time.Time, error) {
+	schedule, err := cron.ParseStandard("CRON_TZ=" + updateTimezone + " " + updateCron)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return schedule.Next(now).UTC(), nil
+}
+
 // A Report is what the summary page shows. Unless noted, it is only about runs
 // that should have passed.
 type Report struct {
 	GeneratedAt time.Time
+	// NextUpdate is when the next report is scheduled.
+	NextUpdate time.Time
 	// Since is when the last reportDays days, or the data, started.
 	Since time.Time
 	// DaysSince is when the last boxDays days, or the data, started.
@@ -156,13 +176,16 @@ func (r Report) OlderTests() []TestRow {
 func queryReport(ctx context.Context, db *sql.DB, now time.Time) (Report, error) {
 	// Count whole days, as the filters of the failures page do.
 	end := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
-	rep := Report{GeneratedAt: now, Since: end.AddDate(0, 0, -reportDays), DaysSince: end.AddDate(0, 0, -boxDays)}
+	next, err := nextUpdate(now)
+	if err != nil {
+		return Report{}, err
+	}
+	rep := Report{GeneratedAt: now, NextUpdate: next, Since: end.AddDate(0, 0, -reportDays), DaysSince: end.AddDate(0, 0, -boxDays)}
 	var first sql.NullString
 	if err := db.QueryRowContext(ctx, "SELECT min(created_at) FROM runs").Scan(&first); err != nil {
 		return Report{}, err
 	}
 	if !first.Valid {
-		var err error
 		rep.Blocking, err = queryBlocking(ctx, db, rep, end)
 		return rep, err
 	}
